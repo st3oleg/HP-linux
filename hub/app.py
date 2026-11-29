@@ -176,13 +176,15 @@ def create_app():
             except OSError:
                 return jsonify(error="rover_unreachable"), 503
 
-            # systemd starts the service on the incoming connection. Wait for HTTP readiness.
+            # The incoming connection activates the systemd socket. Check API readiness.
             connection.sock.settimeout(25)
-            connection.request("HEAD", target.path)
+            connection.request("HEAD", "/healthz")
             with connection.getresponse() as response:
                 if response.status == 200:
                     return jsonify(status="ready")
-                return jsonify(error="page_unavailable"), 502
+                if response.status == 404:
+                    return jsonify(error="rover_health_missing"), 502
+                return jsonify(error="rover_not_ready"), 502
         except (OSError, HTTPException):
             return jsonify(error="rover_start_failed"), 504
         finally:

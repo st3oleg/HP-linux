@@ -35,7 +35,7 @@ sudo systemctl enable --now terminator-rover.socket
 
 Il socket è in ascolto sull'IP Tailscale del Rover. La prima connessione alla porta 8080 avvia `telemetry_server.py` con `BASE_TAILSCALE_HOST=100.85.248.82`. Il Rover legge le coordinate della Base da `GET /api/state`. Il servizio rimane in esecuzione dopo la chiusura della pagina. Se usi un indirizzo Tailscale diverso, aggiorna `ListenStream=` nel file socket e l'URL nell'hub. Il file di credenziali opzionale per l'invio eventi resta in `/home/terminator/.config/terminator/rover-01.env`.
 
-Aggiorna anche l'hub sull'HP e ricostruiscilo con `bash hub/start-hub.sh`. Quando premi **Apri la pagina del Rover**, l'hub attende che la pagina risponda e poi la apre direttamente nel browser. Se il Rover è irraggiungibile, l'hub chiede di controllare alimentazione, connessione Internet e Tailscale. Se la porta risponde ma la pagina non è pronta, controlla sul Raspberry:
+Aggiorna prima il Rover a una versione che espone `/healthz` nel filesystem persistente, poi ricostruisci l'Hub sull'HP con `bash hub/start-hub.sh`. Quando premi **Apri la pagina del Rover**, la connessione attiva il socket systemd. L'Hub attende la risposta HTTP 200 da `HEAD /healthz`, quindi il browser apre la plancia all'indirizzo configurato. Il controllo di disponibilità conferma che il servizio HTTP è pronto. Lo stato dei sensori e della guida si verifica dalla plancia. Se il Rover è irraggiungibile, l'hub chiede di controllare alimentazione, connessione Internet e Tailscale. Se la porta risponde ma la pagina non è pronta, controlla sul Raspberry:
 
 ```bash
 sudo systemctl status terminator-rover.socket terminator-rover.service

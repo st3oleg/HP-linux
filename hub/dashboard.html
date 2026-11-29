@@ -72,7 +72,8 @@ async function openRover(deviceId, url, button) {
       rover_unreachable: 'Rover non raggiungibile. Controlla che sia acceso, connesso a Internet e online su Tailscale.',
       socket_unavailable: 'La porta del Rover è chiusa. Controlla che il servizio di avvio su richiesta sia installato e abilitato.',
       rover_start_failed: 'Il Rover ha accettato la connessione, ma il servizio non ha risposto in tempo.',
-      page_unavailable: 'Il server del Rover ha risposto, ma la pagina non è disponibile.',
+      rover_health_missing: 'Il Rover ha risposto, ma manca il controllo /healthz. Aggiorna il software del Rover e riavvia il servizio.',
+      rover_not_ready: 'Il Rover ha risposto, ma il controllo di disponibilità non è riuscito.',
     };
     throw new Error(errors[result.error] ?? 'Impossibile aprire la pagina del Rover.');
   } catch (error) {
