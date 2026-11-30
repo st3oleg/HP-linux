@@ -68,7 +68,7 @@
     if (data.sources.includes(previousSource)) $('source').value = previousSource;
     const previous = $('archive').selectedOptions[0]?.textContent;
     $('archive').replaceChildren(new Option('Seleziona una missione', ''), ...records.map(
-      (item, index) => new Option(item.title + ' · ' + item.filename + ' · ' + item.device_id, String(index))
+      (item, index) => new Option(item.title + ' · ' + item.filename + ' · ' + (item.device_id.startsWith('import-') ? 'Importata' : item.device_id), String(index))
     ));
     const existing = Array.from($('archive').options).find(option => option.textContent === previous);
     if (existing) $('archive').value = existing.value;

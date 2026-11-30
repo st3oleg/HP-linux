@@ -161,6 +161,7 @@
                     </div>
                 </div>
                 <div class="mt-1 rounded-lg bg-white/85 dark:bg-slate-800/85 px-3 py-1.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 shadow">
+                    <div id="rover-coords-display" class="font-mono">Coordinate Rover in attesa</div>
                     Correzioni RTCM: <span id="rtcm-link-display">non configurate</span>
                 </div>
             </div>
@@ -272,7 +273,7 @@
             const mapLinks = document.querySelectorAll('a[href$=".html"]');
             for (const link of mapLinks) {
                 const href = link.getAttribute('href');
-                if (['impostazioni_widgets.html', 'scatter_analysis.html', 'registrazioni.html', 'missioni.html'].includes(href)) continue;
+                if (['impostazioni_widgets.html', 'scatter_analysis.html', 'registrazioni.html', 'missioni.html', 'riproduzione.html'].includes(href)) continue;
                 if (config.roverOrigin) {
                     link.href = new URL(href, config.roverOrigin).href;
                 } else {
@@ -757,11 +758,15 @@
                 const lon = Number(r.lon);
                 const hasPosition = r.lat !== null && r.lon !== null && Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0);
                 const online = r.online !== false;
+                const positionCurrent = online && !r.position_stale;
+                const coords = document.getElementById('rover-coords-display');
                 if (hasPosition) {
+                    coords.innerText = `${positionCurrent ? 'Lat' : 'Ultima posizione · Lat'}: ${lat.toFixed(7)}, Lon: ${lon.toFixed(7)}`;
                     roverMarker.setLatLng([lat, lon]);
-                    roverMarker.setStyle({ fillColor: online ? '#3b82f6' : '#78909c', fillOpacity: online ? 0.95 : 0.72 });
-                    const lastSeen = r.last_seen ? new Date(Number(r.last_seen) * 1000).toLocaleString() : '';
-                    roverMarker.setPopupContent(`<b>Rover ${online ? 'online' : 'offline'}</b><br>Lat: ${lat.toFixed(7)}<br>Lon: ${lon.toFixed(7)}${lastSeen ? `<br>Ultimo dato: ${lastSeen}` : ''}`);
+                    roverMarker.setStyle({ fillColor: positionCurrent ? '#3b82f6' : '#78909c', fillOpacity: positionCurrent ? 0.95 : 0.72 });
+                    const positionTimestamp = r.position_timestamp ?? r.last_seen;
+                    const lastSeen = positionTimestamp ? new Date(Number(positionTimestamp) * 1000).toLocaleString() : '';
+                    roverMarker.setPopupContent(`<b>Rover · ${positionCurrent ? 'posizione attuale' : 'ultima posizione'}</b><br>Lat: ${lat.toFixed(7)}<br>Lon: ${lon.toFixed(7)}${lastSeen ? `<br>Ultimo dato: ${lastSeen}` : ''}`);
                     if (!isRoverVisible) {
                         roverMarker.addTo(map);
                         isRoverVisible = true;
@@ -770,6 +775,11 @@
                         map.setView([lat, lon], 18);
                         mapCenteredOnce = true;
                     }
+                } else if (isRoverVisible) {
+                    roverMarker.setStyle({fillColor: '#78909c', fillOpacity: 0.72});
+                    coords.innerText = 'Ultima posizione sulla mappa';
+                } else {
+                    coords.innerText = 'Coordinate Rover in attesa';
                 }
 
                 document.getElementById('siv-display').innerText = (r.satellites !== undefined && r.satellites !== null) ? r.satellites : '--';
@@ -788,13 +798,14 @@
                 else colorDot.className = 'w-3.5 h-3.5 rounded-full bg-slate-400 dark:bg-slate-600 shadow-inner';
 
                 document.getElementById('alt-display').innerText = r.alt == null ? '-- m' : `${Number(r.alt).toFixed(2)} m`;
-                const pitch = Number(r.pitch || 0);
-                const roll = Number(r.roll || 0);
-                const yaw = Number(r.yaw || 0);
-                document.getElementById('imu-text-display').innerHTML = `P: ${pitch.toFixed(1)}°<br>R: ${roll.toFixed(1)}°<br>Y: ${yaw.toFixed(1)}°`;
+                const axis = value => value != null && Number.isFinite(Number(value)) ? Number(value).toFixed(1) : '--';
+                const pitch = axis(r.pitch);
+                const roll = axis(r.roll);
+                const yaw = axis(r.yaw);
+                document.getElementById('imu-text-display').innerHTML = `P: ${pitch}°<br>R: ${roll}°<br>Y: ${yaw}°`;
                 const maxMovement = 14;
-                let moveX = (roll / 90) * maxMovement;
-                let moveY = (pitch / 90) * maxMovement;
+                let moveX = (Number(r.roll || 0) / 90) * maxMovement;
+                let moveY = (Number(r.pitch || 0) / 90) * maxMovement;
                 const dist = Math.sqrt(moveX * moveX + moveY * moveY);
                 if (dist > maxMovement) {
                     moveX = (moveX / dist) * maxMovement;

@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
@@ -17,11 +19,14 @@ def valid_filename(name):
     )
 
 
-def read_rover(origin, path, limit):
+def read_rover(origin, path, limit, *, timeout=8, body=None, token=None):
     target = urlsplit(origin)
     cls = HTTPSConnection if target.scheme == "https" else HTTPConnection
-    with closing(cls(target.hostname, target.port, timeout=8)) as conn:
-        conn.request("GET", path, headers={"Accept": "application/json"})
+    with closing(cls(target.hostname, target.port, timeout=timeout)) as conn:
+        headers = {"Accept": "application/json"}
+        if body is not None:
+            headers.update({"Content-Type": "application/json", "Authorization": "Bearer " + token})
+        conn.request("POST" if body is not None else "GET", path, body=body, headers=headers)
         response = conn.getresponse()
         if response.status != 200:
             raise ValueError(f"HTTP {response.status}")
@@ -29,6 +34,12 @@ def read_rover(origin, path, limit):
         if len(data) > limit:
             raise ValueError("Risposta Rover troppo grande")
     return json.loads(data)
+
+
+def canonical_mission(mission):
+    if not isinstance(mission, dict) or not isinstance(mission.get("points"), list):
+        raise ValueError("Missione non valida")
+    return json.dumps(mission, allow_nan=False, sort_keys=True, separators=(",", ":"))
 
 
 def register_recordings(app, here, devices, connect):
@@ -45,6 +56,95 @@ def register_recordings(app, here, devices, connect):
             "points INTEGER NOT NULL, mission TEXT NOT NULL, "
             "PRIMARY KEY (device_id, filename))"
         )
+
+    def archive(device_id, filename, mission, serialized):
+        title = mission.get("mission")
+        with closing(connect()) as db, db:
+            ensure_archive(db)
+            db.execute(
+                "INSERT OR IGNORE INTO recordings VALUES (?, ?, ?, ?, ?)",
+                (device_id, filename, title if isinstance(title, str) else filename,
+                 len(mission["points"]), serialized),
+            )
+            existing = db.execute(
+                "SELECT mission FROM recordings WHERE device_id = ? AND filename = ?", (device_id, filename)
+            ).fetchone()[0]
+            return canonical_mission(json.loads(existing)) == canonical_mission(mission)
+
+    def receive_mission(device_id):
+        device = devices.get(device_id)
+        header = request.headers.get("Authorization", "")
+        if not (
+            device and device["device_type"] == "rover" and header.isascii()
+            and hmac.compare_digest(header, "Bearer " + device["token"])
+        ):
+            return jsonify(error="unauthorized"), 401
+        filename = request.args.get("filename")
+        if not valid_filename(filename):
+            return jsonify(error="invalid_filename"), 400
+        request.max_content_length = MAX_MISSION_BYTES
+        try:
+            mission = request.get_json()
+            serialized = canonical_mission(mission)
+        except (ValueError, RecursionError):
+            return jsonify(error="invalid_mission"), 400
+        if not archive(device_id, filename, mission, serialized):
+            return jsonify(error="mission_conflict"), 409
+        return jsonify(status="archived", sha256=hashlib.sha256(serialized.encode()).hexdigest())
+
+    @app.post("/api/v1/recordings/validate")
+    def validate_replay():
+        if request.headers.get("X-Map-Action") != "validate-replay":
+            return jsonify(error="invalid_action"), 403
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not isinstance(data.get("device_id"), str) or not valid_filename(data.get("filename")):
+            return jsonify(error="invalid_mission"), 400
+        rover_id = next(iter(sorted(sources)), None)
+        if rover_id is None:
+            return jsonify(error="no_rover"), 503
+        with closing(connect()) as db:
+            ensure_archive(db)
+            row = db.execute(
+                "SELECT mission FROM recordings WHERE device_id = ? AND filename = ?",
+                (data["device_id"], data["filename"]),
+            ).fetchone()
+        if row is None:
+            return jsonify(error="mission_not_archived"), 404
+        body = json.dumps({"mission": json.loads(row[0]), "geofence": data.get("geofence")}).encode()
+        try:
+            result = read_rover(
+                sources[rover_id], "/api/replay/validate", 65536, body=body, token=devices[rover_id]["token"]
+            )
+        except (OSError, HTTPException, ValueError, RecursionError):
+            return jsonify(error="rover_unavailable"), 502
+        return jsonify(result)
+
+    @app.get("/riproduzione.html")
+    def replay_page():
+        return send_file(here / "riproduzione.html")
+
+    @app.get("/riproduzione.js")
+    def replay_js():
+        return send_file(here / "riproduzione.js")
+
+    @app.post("/api/v1/recordings/import")
+    def import_mission():
+        if request.headers.get("X-Map-Action") != "import-mission":
+            return jsonify(error="invalid_action"), 403
+        filename = request.args.get("filename")
+        if not valid_filename(filename):
+            return jsonify(error="invalid_filename"), 400
+        request.max_content_length = MAX_MISSION_BYTES
+        try:
+            mission = request.get_json()
+            if not isinstance(mission, dict) or not isinstance(mission.get("points"), list):
+                raise ValueError("Missione non valida")
+            serialized = json.dumps(mission, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        except (ValueError, RecursionError):
+            return jsonify(error="invalid_mission"), 400
+        source = "import-" + hashlib.sha256(serialized.encode()).hexdigest()
+        archive(source, filename, mission, serialized)
+        return jsonify(status="archived")
 
     @app.get("/registrazioni.html")
     def vineyard():
@@ -85,8 +185,10 @@ def register_recordings(app, here, devices, connect):
             return jsonify(error="rover_unavailable"), 502
         return jsonify(missions=[name for name in catalog["missions"] if valid_filename(name)])
 
-    @app.route("/api/v1/recordings/<device_id>/mission", methods=["GET", "POST"])
+    @app.route("/api/v1/recordings/<device_id>/mission", methods=["GET", "POST", "PUT"])
     def recording(device_id):
+        if request.method == "PUT":
+            return receive_mission(device_id)
         filename = request.args.get("filename")
         if not valid_filename(filename):
             return jsonify(error="invalid_filename"), 400
@@ -112,12 +214,6 @@ def register_recordings(app, here, devices, connect):
             serialized = json.dumps(mission, ensure_ascii=False, allow_nan=False)
         except (OSError, HTTPException, ValueError, RecursionError):
             return jsonify(error="mission_unavailable"), 502
-        title = mission.get("mission")
-        with closing(connect()) as db, db:
-            ensure_archive(db)
-            db.execute(
-                "INSERT OR IGNORE INTO recordings VALUES (?, ?, ?, ?, ?)",
-                (device_id, filename, title if isinstance(title, str) else filename,
-                 len(mission["points"]), serialized),
-            )
+        if not archive(device_id, filename, mission, serialized):
+            return jsonify(error="mission_conflict"), 409
         return jsonify(status="archived")

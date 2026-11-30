@@ -4,9 +4,11 @@ import sqlite3
 import time
 from contextlib import closing
 from pathlib import Path
+from http.client import HTTPException
+from math import isfinite
 from urllib.parse import urlsplit
 
-from recordings import register_recordings
+from recordings import read_rover, register_recordings
 
 from flask import Response, jsonify, request, send_file
 
@@ -138,6 +140,38 @@ def register_map(app, here, devices, list_devices, connect_events):
         config = {"sharedMap": True, "roverOrigin": rover_origin}
         return Response(f"window.TERMINATOR_CONFIG = {json.dumps(config)};", mimetype="application/javascript")
 
+    def live_rover_state():
+        for rover_id in rover_ids:
+            origin = devices[rover_id].get("dashboard_url")
+            if not origin:
+                continue
+            try:
+                sample = read_rover(origin, "/api/map/telemetry", 65536, timeout=2)
+            except (OSError, HTTPException, ValueError, RecursionError):
+                continue
+            if not isinstance(sample, dict) or not isinstance(sample.get("rtk_status"), str):
+                continue
+            timestamp = sample.get("fix_timestamp")
+            age = max(0.0, time.time() - timestamp) if type(timestamp) in (float, int) and 0 < timestamp < 1e11 else None
+            state = {
+                field: sample[field] if type(sample.get(field)) in (float, int)
+                and abs(sample[field]) < 1e11 and isfinite(sample[field]) else None
+                for field in ("lat", "lon", "alt", "satellites", "pitch", "roll", "yaw")
+            }
+            if (
+                state["lat"] is None or state["lon"] is None
+                or abs(state["lat"]) > 90 or abs(state["lon"]) > 180
+                or (state["lat"], state["lon"]) == (0, 0)
+            ):
+                state.update(lat=None, lon=None)
+            state.update(
+                online=True, age_seconds=age, last_seen=timestamp if age is not None else None,
+                rtk_status=sample["rtk_status"] if age is not None and age <= 5 and state["lat"] is not None else "NO FIX",
+                rtcm=sample.get("rtcm") if isinstance(sample.get("rtcm"), dict) else None,
+            )
+            return state
+        return None
+
     @app.get("/api/v1/map/state")
     def map_state():
         devices_data = list_devices().get_json()
@@ -176,6 +210,14 @@ def register_map(app, here, devices, list_devices, connect_events):
                     "last_seen": rover.get("fix_timestamp"),
                     "age_seconds": device["status_age_seconds"],
                 }
+        live = live_rover_state()
+        if live is not None:
+            if live["lat"] is None and result["rover"]["lat"] is not None:
+                live.update(lat=result["rover"]["lat"], lon=result["rover"]["lon"], position_stale=True,
+                            position_timestamp=result["rover"].get("last_seen"))
+            elif live["rtk_status"] == "NO FIX" and live["lat"] is not None:
+                live["position_stale"] = True
+            result["rover"] = live
         return jsonify(result)
 
     @app.get("/impostazioni_widgets.html")

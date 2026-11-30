@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Riproduzione traccia · Terminator</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css">
+  <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.min.js"></script>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1220;color:#e5edf8}
+    body{max-width:1040px;margin:0 auto;padding:20px;line-height:1.45}
+    nav{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:24px}a{color:#7dd3fc}
+    h1{margin-bottom:4px}h2{font-size:1.12rem;margin-top:0}
+    .muted{color:#a4b2c6}.panel{background:#142033;border:1px solid #30435c;border-radius:12px;padding:18px;margin:16px 0}
+    label{display:block;margin:12px 0 5px}select,input,button{font:inherit;padding:9px;border-radius:7px}
+    select,input{background:#091523;color:#eef;border:1px solid #496078;max-width:100%}
+    button{background:#2563eb;color:white;border:0;cursor:pointer;margin:12px 8px 0 0}
+    button.secondary{background:#34465e}button:disabled{opacity:.5;cursor:not-allowed}
+    .badge{display:inline-block;border-radius:6px;padding:4px 9px;background:#374151}
+    .error{color:#fda4af}.ok{color:#86efac}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
+    dt{color:#a4b2c6}dd{margin:0;overflow-wrap:anywhere}
+    #history{width:100%;min-height:190px}#trace-svg{display:block;width:100%;height:auto;background:#07111d;border:1px solid #30435c;border-radius:8px}
+    #geo-map{height:420px;border:1px solid #30435c;border-radius:8px;margin:12px 0}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.grid>*{min-width:0}
+    .table-wrap{max-height:320px;overflow:auto}table{border-collapse:collapse;width:100%;font-size:.85rem}th,td{padding:6px 9px;border-bottom:1px solid #30435c;text-align:left;white-space:nowrap}
+    pre{max-height:420px;overflow:auto;background:#07111d;padding:12px;border-radius:8px;font-size:.75rem}
+  </style>
+  <script src="runtime-config.js"></script>
+</head>
+<body>
+  <nav><a href="index.html">Mappa</a><a id="replay-teleop" href="autopilota.html">Teleoperazione</a><a id="replay-archive" href="missioni.html" hidden>Registrazioni</a><a href="registrazioni.html">Rilievo</a></nav>
+  <h1>Riproduzione traccia</h1>
+  <p id="replay-mode" class="muted">Preparazione e anteprima live. Questa pagina non avvia il movimento: i motori restano sotto il controllo manuale.</p>
+  <section class="panel">
+    <h2>1. Storico delle tracce</h2>
+    <div id="replay-rover-connect">
+    <label for="rover-url">Indirizzo del Rover</label>
+    <input id="rover-url" type="url" size="42" placeholder="http://terminator.local:8080">
+    <button id="connect" type="button">Connetti al Rover</button>
+    <span id="connection" class="badge">Non connesso</span>
+    <p class="muted">Se hai aperto questa pagina con <code>file:///</code>, indica qui l’indirizzo del Rover. Puoi anche aprire <a id="rover-page" href="#">la pagina servita dal Rover</a> per condividere automaticamente il geofence selezionato nella Mappa.</p>
+    </div>
+    <div class="grid">
+      <div><label id="replay-import-label" for="pc-files">Tracce dal PC (più file JSON)</label><input id="pc-files" type="file" accept=".json,application/json" multiple></div>
+      <div><label for="pc-folder">Oppure scegli una cartella del PC</label><input id="pc-folder" type="file" webkitdirectory multiple></div>
+    </div>
+    <p id="replay-import-note" class="muted">Il browser legge solo i file che scegli tu. Le tracce del PC non vengono caricate o salvate sul Rover quando le visualizzi.</p>
+    <label for="history">Registrazioni disponibili</label>
+    <select id="history" size="8"><option value="">Collega il Rover o scegli file dal PC.</option></select>
+    <button id="refresh" class="secondary" type="button">Aggiorna storico Rover</button>
+    <p id="history-status" class="muted">In attesa delle registrazioni.</p>
+  </section>
+  <section class="panel">
+    <h2>Traccia selezionata</h2>
+    <p id="trace-title" class="muted">Seleziona una registrazione per vederla.</p>
+    <p class="muted">Schema della traccia senza connessione a Internet:</p>
+    <svg id="trace-svg" viewBox="0 0 640 360" role="img" aria-label="Disegno della traccia GPS">
+      <polyline id="trace-line" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points=""></polyline>
+      <circle id="trace-start" r="5" fill="#22c55e" cx="-20" cy="-20"></circle>
+      <circle id="trace-end" r="5" fill="#f43f5e" cx="-20" cy="-20"></circle>
+    </svg>
+    <dl>
+      <dt>Origine</dt><dd id="trace-source">—</dd>
+      <dt>Data</dt><dd id="trace-date">—</dd>
+      <dt>Punti</dt><dd id="trace-count">—</dd>
+      <dt>Qualità GNSS</dt><dd id="trace-quality">—</dd>
+      <dt>Lunghezza</dt><dd id="trace-length">—</dd>
+      <dt>Campioni con comandi motore</dt><dd id="trace-motors">—</dd>
+    </dl>
+    <button id="download" class="secondary" type="button" disabled>Scarica copia JSON</button>
+    <p id="point-note" class="muted"></p>
+    <div class="table-wrap"><table><thead><tr><th>#</th><th>Ora</th><th>Lat</th><th>Lon</th><th>RTK</th><th>Motore SX</th><th>Motore DX</th></tr></thead><tbody id="points-body"></tbody></table></div>
+    <details id="raw-details"><summary>Leggi il JSON completo</summary><pre id="raw-json"></pre></details>
+  </section>
+  <section class="panel">
+    <h2>2. Disegna o scegli il geofence</h2>
+    <p id="fence-status" class="muted">Cerco l’area selezionata in <a href="index.html">Mappa Live</a>…</p>
+    <p class="muted">Puoi disegnare qui un nuovo poligono, modificare quello mostrato oppure usare l’area selezionata in Mappa Live. Verde: partenza della traccia; rosso: arrivo.</p>
+    <div id="geo-map"></div>
+    <p id="map-status" class="muted">La mappa satellitare richiede Internet. Il file GeoJSON resta utilizzabile anche se la mappa non si carica.</p>
+    <button id="fence-draw" type="button">Disegna poligono</button>
+    <button id="fence-edit" class="secondary" type="button">Modifica vertici</button>
+    <button id="fence-clear" class="secondary" type="button">Rimuovi poligono</button>
+    <button id="center-trace" class="secondary" type="button">Centra traccia</button>
+    <p class="muted">Per chiudere il disegno, clicca il primo vertice. Dopo la modifica, premi di nuovo “Modifica vertici”.</p>
+    <label for="fence-file">Importa un file <code>.geojson</code> o <code>.json</code> con un singolo poligono</label>
+    <input id="fence-file" type="file" accept=".json,.geojson,application/geo+json">
+    <p class="muted">Non devi caricare alcun file se disegni il geofence qui. Per importarne uno, usa un file salvato in <code>Geofencing</code> oppure il GeoJSON esportato dalla pagina <a href="registrazioni.html">Rilievo</a>.</p>
+    <button id="use-map-fence" class="secondary" type="button">Usa il geofence selezionato in Mappa Live</button>
+    <label for="fence-name">Nome del geofence da salvare</label>
+    <input id="fence-name" type="text" maxlength="64" value="Geofence_1">
+    <div>
+      <button id="save-pc-fence" type="button" disabled>Salva sul PC in Geofencing</button>
+      <button id="save-rover-fence" type="button" disabled>Salva sul Rover in Geofencing</button>
+    </div>
+    <p id="fence-save-status" class="muted">Sul PC scegli la cartella principale <code>boyz-terminator-main</code>: la pagina userà la sottocartella <code>Geofencing</code>.</p>
+    <label id="replay-fence-label" for="saved-fences">Geofence salvati sul Rover</label>
+    <select id="saved-fences"><option value="">Nessun elenco caricato</option></select>
+    <button id="refresh-fences" class="secondary" type="button">Aggiorna elenco</button>
+    <button id="open-rover-fence" class="secondary" type="button">Apri geofence scelto</button>
+    <div id="replay-live-actions">
+    <p class="muted">La traccia deve restare interamente all’interno del poligono, con almeno 0,75 m di margine per il suo centro. Questo margine è solo un parametro iniziale di verifica, non garantisce lo spazio per l’intero robot.</p>
+    <button id="load" type="button" disabled>Valida la traccia selezionata e mostra anteprima live</button>
+    <button id="unload" class="secondary" type="button">Chiudi anteprima</button>
+    </div>
+  </section>
+  <section id="replay-live-status" class="panel" aria-live="polite">
+    <h2>Stato</h2>
+    <p id="message" class="muted">In attesa.</p>
+    <dl>
+      <dt>Missione</dt><dd id="active-mission">—</dd>
+      <dt>Motivo blocco</dt><dd id="reason">—</dd>
+      <dt>Orientamento</dt><dd id="heading">—</dd>
+      <dt>Errore laterale</dt><dd id="cross">—</dd>
+      <dt>Distanza dal confine</dt><dd id="clearance">—</dd>
+      <dt>Distanza dalla meta</dt><dd id="goal">—</dd>
+      <dt>Curvatura richiesta</dt><dd id="curvature">—</dd>
+      <dt>Bersaglio locale</dt><dd id="target">—</dd>
+      <dt>Attuazione</dt><dd>Disabilitata: calibrazione e monitor ostacoli da integrare.</dd>
+    </dl>
+  </section>
+  <script src="riproduzione.js"></script>
+</body>
+</html>

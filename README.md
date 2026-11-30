@@ -21,7 +21,7 @@ La configurazione locale in `hub/.env` resta sull'HP. PostgreSQL conserva gli ev
 
 ## Mappa condivisa
 
-Il pulsante **Mappa** apre `/index.html` sull'HP. I perimetri e le preferenze di visibilita dei widget sono salvati nel volume Docker `mapdata`. La mappa usa gli ultimi campioni di posizione ricevuti dall'Hub dal Rover e dalla Base. Le pagine operative del Rover restano accessibili tramite i loro indirizzi diretti. I perimetri della mappa condivisa sono per la visualizzazione e non sono inviati al Rover come geofence operativo.
+Il pulsante **Mappa** apre `/index.html` sull'HP. I perimetri e le preferenze di visibilita dei widget sono salvati nel volume Docker `mapdata`. La Mappa legge la telemetria direttamente dal Rover registrato e usa i campioni archiviati se la richiesta fallisce. La consultazione può attivare il servizio Rover tramite il socket systemd. I dati della Base arrivano dal collettore dell'Hub. Le pagine operative del Rover restano accessibili tramite i loro indirizzi diretti. I perimetri della mappa condivisa sono per la visualizzazione e non sono inviati al Rover come geofence operativo.
 
 Per aprire la mappa HP anche dall'index di Windows, imposta `hubMapUrl` nel suo `runtime-config.js` con l'URL HTTPS della dashboard restituito da `tailscale serve status`. Sul Rover, dopo aver aggiornato il software, viene riutilizzato `ROVER_HUB_URL` se già configurato. Altrimenti imposta `ROVER_MAP_HUB_URL` con lo stesso indirizzo HTTPS nel servizio del Rover. Se HP non risponde, l'index di partenza usa il suo archivio locale e la sua fonte di telemetria configurata. Per un file aperto direttamente su Windows, imposta anche `apiBaseUrl` per la Base oppure `roverWsUrl` con il WebSocket del Rover. Aggiungi `?locale=1` all'URL dell'index di partenza per aprire direttamente la copia locale.
 
@@ -42,6 +42,18 @@ Il collettore Base invia la posizione di riferimento. Per il grafico Base serve 
 **Registrazioni** mostra l'archivio delle missioni sull'HP. Dopo aver aggiornato l'Hub e il software Rover, accendi il Rover, selezionalo e premi **Sincronizza nuove missioni**. L'Hub usa l'indirizzo del Rover configurato durante la registrazione e copia i nuovi file JSON da `missions/`. La sincronizzazione si può ripetere per aggiungere registrazioni successive. Le copie sono identificate da Rover e nome del file e rimangono disponibili nel volume Docker `mapdata`, anche a Rover spento. L'anteprima usa le coordinate registrate e il tasto **Scarica JSON** scarica la missione completa.
 
 Quando modifichi `registrazioni.html` o `vineyard.js` sul Rover, aggiorna anche le copie nella cartella `hub`.
+
+## Riproduzione
+
+Dalla Mappa Live, **Riproduzione** apre la pagina dell'HP. Le tracce provengono dallo stesso archivio di **Registrazioni**. Puoi importare altri file JSON fino a 5 MB. Per copiare registrazioni già salvate a bordo, usa **Sincronizza nuove missioni** in Registrazioni. Puoi disegnare, importare o scegliere un geofence e salvare un nuovo perimetro nell'archivio condiviso dell'HP. L'anteprima e il download restano disponibili a Rover spento.
+
+**Valida con la posizione attuale del Rover** verifica la traccia e il geofence a bordo e restituisce un'anteprima basata sulla posa corrente. La verifica non carica un percorso di guida e non comanda gli attuatori.
+
+Per le nuove acquisizioni da Autopilota, il Rover usa le credenziali già configurate per registrare le missioni sull'HP. Se manca una conferma entro 15 secondi, salva la missione nella sua cartella locale e mostra un avviso nella plancia. Il pulsante **Sincronizza nuove missioni** resta disponibile per recuperare questi file. Con `overlayroot`, imposta `ROVER_MISSIONS_DIR` su un percorso scrivibile persistente se vuoi che i salvataggi di emergenza sopravvivano al riavvio.
+
+Per spostare le missioni storiche, usa lo strumento `python3 -m tools.migrate_missions` sul Rover con le credenziali dell'Hub esportate e la registrazione ferma. Verifica prima le copie sull'HP. Ripeti con `--move` per togliere dal catalogo attivo solo le missioni verificate e conservarne una copia di ripristino nella cartella sorella `missions-migrate-backup`. Perché lo spostamento resista al riavvio, eseguilo sul filesystem persistente.
+
+Aggiorna il Rover prima di provare entrambi i servizi. Il software Rover espone `/api/map/telemetry` per la Mappa HP. Quando modifichi `riproduzione.html` o `riproduzione.js`, mantieni allineate le copie nei due repository.
 
 ## Sviluppi futuri
 
