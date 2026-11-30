@@ -1,0 +1,99 @@
+# Hub dispositivi
+
+L'HP Ubuntu ospita le pagine web e i dati condivisi. Sul Lenovo apri [Hub dispositivi](https://stefano-hp-notebook.taildc6798.ts.net/). Sull'HP puoi aprire la dashboard anche su `http://127.0.0.1:8090/`. La plancia usa l'origine HTTPS dell'HP anche quando la dashboard è stata aperta dal collegamento locale.
+
+## Pagine e dati
+
+| Voce | Indirizzo sull'HP | Funzione |
+| --- | --- | --- |
+| Hub dispositivi | `/` | Stato di HP, Rover e Base. Apertura di Autopilota con avvio su richiesta. |
+| Mappa Live | `/index.html` | Posizione del Rover e della Base, FIX, satelliti, RTCM, coordinate e perimetri. |
+| Impostazioni widget | `/impostazioni_widgets.html` | Visibilità dei widget condivisa tra browser. |
+| Analisi Scatter | `/scatter_analysis.html` | Campioni GNSS live e storico degli ultimi 15 minuti. |
+| Vigneto | `/vigneto.html` | Rilievo del vigneto e anteprima dei filari. |
+| Registrazioni | `/registrazioni.html` | Consultazione, download e sincronizzazione delle missioni. |
+| Riproduzione | `/riproduzione.html` | Importazione e anteprima delle tracce, geofence e validazione a bordo. |
+| Autopilota | `/autopilota.html` | Plancia di teleoperazione, video e salvataggio delle missioni. |
+
+Il vecchio indirizzo HP `/missioni.html` reindirizza a Registrazioni. I segnalibri di Vigneto devono usare `/vigneto.html`. Il server locale del PC continua a generare i mondi Webots dai rilievi esportati. Le pagine Camera singole restano strumenti di prova sul Rover. La vecchia plancia del Rover rimane disponibile finché il collaudo della plancia HP è completo.
+
+PostgreSQL conserva gli eventi nel volume Docker `pgdata`. Il volume `mapdata` conserva perimetri, preferenze dei widget e missioni condivise. Conserva questi volumi e la configurazione locale `hub/.env` quando ricostruisci l'Hub. I commit Git contengono il software. I dati nei volumi e le credenziali richiedono backup separati.
+
+## Collegamenti tra i dispositivi
+
+- Il pulsante **Apri la pagina del Rover** fa verificare all'HP `HEAD /healthz` sul Rover. La connessione alla porta 8080 attiva `terminator-rover.socket`. Dopo la risposta HTTP 200, il browser apre Autopilota sull'HP.
+- Il browser del Lenovo raggiunge direttamente il Rover per WebSocket, telemetria di guida e video. Tailscale Serve offre `/ws`, `/video/csi`, `/video/usb1` e `/video/usb2`. Il WebSocket della plancia usa `wss://` e accetta l'origine HTTPS configurata dell'HP. L'HP ospita l'interfaccia. Il Rover mantiene controllo, watchdog e arresto a bordo.
+- La Mappa sull'HP legge `/api/map/telemetry` sul Rover e indica la fonte del dato. Se la richiesta non riesce, può mostrare l'ultimo campione archiviato. Il Rover calcola l'età del fix. Il pallino del Rover passa davanti al marcatore dell'antenna nelle sovrapposizioni. Il collettore Base fornisce la sua posizione di riferimento. Le correzioni RTCM seguono il collegamento diretto Base–Rover.
+- In **Analisi Scatter → Avvia**, il Rover raccoglie al massimo un campione valido per secondo GNSS. Tiene in memoria gli ultimi 900 campioni e l'HP può recuperare quelli arretrati dopo un ritardo. **Ultimi 15 minuti** legge lo storico degli eventi HP, normalmente a intervalli di 10 secondi. Per la Base al momento arriva la sola posizione di riferimento.
+- I perimetri condivisi servono a mappa e preparazione delle tracce. **Valida con la posizione attuale del Rover** verifica geometria e posa a bordo e restituisce un'anteprima. L'operazione lascia la guida sotto controllo manuale.
+
+Per importare vecchi perimetri dal browser, apri la copia precedente con `?locale=1` sullo stesso indirizzo e nello stesso browser in cui erano salvati. Usa **Esporta**, poi **Importa su HP** dalla Mappa Live condivisa. L'importazione salta le geometrie identiche. L'index di riserva sul Rover resta disponibile con `?locale=1`.
+
+## Aggiornamento e collaudo
+
+I due repository usano `main` dopo il fast-forward da `hp-unico-server-web`. Esegui i push dal PC. Sul Rover e sull'HP usa il pull.
+
+**Sul Rover fermo**, aggiorna il checkout persistente. Verifica con `findmnt -T /home/terminator/Documents -o TARGET,SOURCE,FSTYPE,OPTIONS`. Con `overlayroot` attivo, le scritture nello strato temporaneo possono sparire al riavvio.
+
+```bash
+cd /home/terminator/Documents
+git fetch origin
+git switch main
+git pull --ff-only origin main
+git log -1 --oneline
+```
+
+Se è cambiata l'unità socket, installala nel filesystem persistente e ricarica systemd. Le istruzioni per i due indirizzi in ascolto, Tailscale Serve e le credenziali sono nella [guida Rover](registrare-rover.md).
+
+```bash
+sudo install -m 644 deploy/systemd/terminator-rover.socket /etc/systemd/system/
+sudo systemctl daemon-reload
+```
+
+L'unità socket usa `FreeBind=yes` per poter aprire l'indirizzo Tailscale durante il boot. La dipendenza di ordinamento `After=tailscaled.service` è stata rimossa. Se `systemctl` restituisce `not-found` dopo il riavvio, verifica che i file e il link di abilitazione in `/etc/systemd/system/sockets.target.wants/` siano nel filesystem persistente. Il pull scarica i sorgenti delle unità. L'installazione e l'abilitazione sono operazioni sul Raspberry.
+
+**Sull'HP Ubuntu**, configura `HUB_ROVER_HTTPS_ORIGIN=https://terminator.taildc6798.ts.net` in `hub/.env` per questa installazione. Tieni password e token fuori da Git e dai log. Poi aggiorna e ricostruisci:
+
+```bash
+cd "$HOME/HP-linux"
+git fetch origin
+git switch main
+git pull --ff-only origin main
+git log -1 --oneline
+bash hub/start-hub.sh
+curl -fsS http://127.0.0.1:8090/healthz
+```
+
+Dopo il riavvio del Rover, verifica che il socket sia `active (listening)` prima di aprire la plancia. Esegui `sudo ss -ltnp 'sport = :8080'` per controllare `100.73.187.83:8080` e `127.0.0.1:8080`. Controlla i quattro percorsi con `sudo tailscale serve status`.
+
+Per una prova locale di attivazione, usa `bash deploy/systemd/test-rover-socket.sh` prima di qualsiasi richiesta al Rover. Il test avvia il servizio tramite `/healthz`. Per provare l'avvio a freddo dall'Hub, usa invece **Apri la pagina del Rover** come prima richiesta.
+
+## Missioni e ripristino
+
+Autopilota salva prioritariamente su HP. Se manca una ricevuta entro 15 secondi, il Rover salva localmente e la plancia avvisa l'operatore. Con la protezione dalla scrittura attiva, imposta `ROVER_MISSIONS_DIR` su un percorso scrivibile persistente per conservare anche i salvataggi di emergenza. **Sincronizza nuove missioni** resta disponibile in Registrazioni.
+
+Per migrare i file storici esegui sul Rover, a registrazione ferma e sul filesystem persistente:
+
+```bash
+cd /home/terminator/Documents
+(
+  set -a
+  . "$HOME/.config/terminator/rover-01.env" &&
+  python3 -m tools.migrate_missions
+)
+```
+
+Prima controlla i file nell'archivio HP. Ripeti il blocco aggiungendo `--move` solo dopo la verifica di tutte le copie. Il comando confronta le ricevute con il checksum e sposta i file confermati in `missions-migrate-backup`. In questa installazione sono state confermate e spostate 10 missioni.
+
+## Diagnosi rapida
+
+| Sintomo | Controllo |
+| --- | --- |
+| Rover con porta chiusa | Sul Rover controlla `systemctl status terminator-rover.socket --no-pager -l` e il log del boot con `sudo journalctl -b -u terminator-rover.socket --no-pager`. |
+| Stato FIX diverso fra plancia e mappa | Sull'HP confronta `curl -fsS http://100.73.187.83:8080/api/map/telemetry` e `curl -fsS http://127.0.0.1:8090/api/v1/map/state`. Cerca `source: live`, `rtk_status` e l'età del fix. |
+| Plancia HP offline o video assente | Verifica l'origine HTTPS configurata, le route Serve sul Rover e i due indirizzi della porta 8080. Controlla separatamente la presenza delle camere collegate. |
+| Uplink Base HTTP 401 | Verifica le credenziali dell'invio Rover → Base. L'uplink alla Base e la telemetria diretta della mappa HP sono collegamenti distinti. |
+
+## Stato delle verifiche
+
+Sono stati osservati il socket del Rover in ascolto dopo il riavvio, l'attivazione tramite `/healthz` con HTTP 200 e la migrazione delle 10 missioni. La raccolta Scatter, l'ordine dei marcatori e le rotte della plancia sono stati verificati in locale con dati simulati o controlli del codice. Resta da confermare sui dispositivi il collaudo congiunto della plancia HTTPS, dei video disponibili, della disconnessione con arresto e della raccolta Scatter. A Rover fermo e con GNSS valido continuo, una prova live di 30 secondi deve produrre circa 30 campioni. La rimozione delle pagine legacy del Rover resta successiva al collaudo.

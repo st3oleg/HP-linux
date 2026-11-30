@@ -1,15 +1,18 @@
 # Hub Terminator per HP Linux
 
+Per architettura, mappa delle pagine, aggiornamento e diagnosi, apri la [guida Hub dispositivi](docs/hub-dispositivi.md).
+
 Questo repository contiene l'API, PostgreSQL e la dashboard per l'HP con Ubuntu. Per installare e collaudare l'hub con Rover e Base simulati, segui la [guida della fase 2](docs/fase-2-hub-ubuntu.md).
 
 Per acquisire dati reali, segui la [guida per collegare la Base RTK](docs/collegare-base.md).
 
-L'hub può [registrare un Rover e avviarne il servizio su richiesta](docs/registrare-rover.md#avvio-su-richiesta). Il pulsante **Apri la pagina del Rover** usa l'indirizzo Tailscale configurato durante la registrazione.
+L'hub può [registrare un Rover e avviarne il servizio su richiesta](docs/registrare-rover.md#avvio-su-richiesta). Il pulsante **Apri la pagina del Rover** verifica `/healthz` sul Rover e apre Autopilota sull’HP quando Tailscale Serve è configurato.
 
 Per aggiornare un'installazione esistente, esegui questi comandi dalla radice del repository sull'HP.
 
 ```bash
-git pull --ff-only
+git switch main
+git pull --ff-only origin main
 bash hub/start-hub.sh
 ```
 
@@ -21,7 +24,7 @@ La configurazione locale in `hub/.env` resta sull'HP. PostgreSQL conserva gli ev
 
 ## Mappa condivisa
 
-Il pulsante **Mappa** apre `/index.html` sull'HP. I perimetri e le preferenze di visibilita dei widget sono salvati nel volume Docker `mapdata`. La Mappa legge la telemetria direttamente dal Rover registrato e usa i campioni archiviati se la richiesta fallisce. La consultazione può attivare il servizio Rover tramite il socket systemd. I dati della Base arrivano dal collettore dell'Hub. Le pagine operative del Rover restano accessibili tramite i loro indirizzi diretti. I perimetri della mappa condivisa sono per la visualizzazione e non sono inviati al Rover come geofence operativo.
+Il pulsante **Mappa** apre `/index.html` sull'HP. I perimetri e le preferenze di visibilità dei widget sono salvati nel volume Docker `mapdata`. La Mappa legge la telemetria direttamente dal Rover registrato e usa i campioni archiviati se la richiesta fallisce. La consultazione può attivare il servizio Rover tramite il socket systemd. I dati della Base arrivano dal collettore dell'Hub. Le pagine operative del Rover restano accessibili tramite i loro indirizzi diretti. I perimetri della mappa condivisa sono per la visualizzazione e non sono inviati al Rover come geofence operativo.
 
 Per aprire la mappa HP anche dall'index di Windows, imposta `hubMapUrl` nel suo `runtime-config.js` con l'URL HTTPS della dashboard restituito da `tailscale serve status`. Sul Rover, dopo aver aggiornato il software, viene riutilizzato `ROVER_HUB_URL` se già configurato. Altrimenti imposta `ROVER_MAP_HUB_URL` con lo stesso indirizzo HTTPS nel servizio del Rover. Se HP non risponde, l'index di partenza usa il suo archivio locale e la sua fonte di telemetria configurata. Per un file aperto direttamente su Windows, imposta anche `apiBaseUrl` per la Base oppure `roverWsUrl` con il WebSocket del Rover. Aggiungi `?locale=1` all'URL dell'index di partenza per aprire direttamente la copia locale.
 
