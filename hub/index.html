@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Live Map - RTK GCS</title>
+    <title>Mappa Live · RTK GCS</title>
     
     <script src="https://cdn.tailwindcss.com"></script>
     <script> tailwind.config = { darkMode: 'class', } </script>
@@ -45,8 +45,8 @@
         
         <div class="flex gap-2.5 md:gap-4 items-center text-xs md:text-sm">
             <a href="#" class="text-blue-500 font-semibold border-b-2 border-blue-500 pb-1">Mappa Live</a>
-            <a href="registrazioni.html" class="text-slate-500 hover:text-slate-800 dark:text-slate-400 hover:dark:text-slate-200 font-medium transition">Vigneto</a>
-            <a href="missioni.html" data-hub-only hidden class="text-slate-500 hover:text-slate-800 dark:text-slate-400 font-medium transition">Registrazioni</a>
+            <a href="vigneto.html" class="text-slate-500 hover:text-slate-800 dark:text-slate-400 hover:dark:text-slate-200 font-medium transition">Vigneto</a>
+            <a href="registrazioni.html" data-hub-only hidden class="text-slate-500 hover:text-slate-800 dark:text-slate-400 font-medium transition">Registrazioni</a>
             <a href="riproduzione.html" class="text-slate-500 hover:text-slate-800 dark:text-slate-400 hover:dark:text-slate-200 font-medium transition">Riproduzione</a>
             
             <a href="autopilota.html" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-xl transition text-xs md:text-sm shadow-md active:scale-95 flex items-center gap-1.5" title="Plancia Multi-Cam & Autopilota">
@@ -81,11 +81,11 @@
                 </button>
                 <div id="settings-menu" class="hidden absolute right-0 mt-3 w-64 bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 p-4 transition-colors z-50">
                     <a href="scatter_analysis.html" class="flex justify-between items-center w-full mb-3 text-slate-700 dark:text-slate-200 hover:text-blue-500 transition-colors">
-                        <span class="font-medium text-xs md:text-sm">Scatter Analysis 🎯</span>
+                        <span class="font-medium text-xs md:text-sm">Analisi Scatter 🎯</span>
                         <span>→</span>
                     </a>
                     <a href="impostazioni_widgets.html" class="flex justify-between items-center w-full mb-3 text-slate-700 dark:text-slate-200 hover:text-blue-500 transition-colors">
-                        <span class="font-medium text-xs md:text-sm">Personalizza Widget 🧩</span>
+                        <span class="font-medium text-xs md:text-sm">Impostazioni widget 🧩</span>
                         <span>→</span>
                     </a>
                     <hr class="border-slate-200 dark:border-slate-700 mb-3">
@@ -162,6 +162,7 @@
                 </div>
                 <div class="mt-1 rounded-lg bg-white/85 dark:bg-slate-800/85 px-3 py-1.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 shadow">
                     <div id="rover-coords-display" class="font-mono">Coordinate Rover in attesa</div>
+                    <div id="rover-telemetry-source" hidden></div>
                     Correzioni RTCM: <span id="rtcm-link-display">non configurate</span>
                 </div>
             </div>
@@ -273,7 +274,7 @@
             const mapLinks = document.querySelectorAll('a[href$=".html"]');
             for (const link of mapLinks) {
                 const href = link.getAttribute('href');
-                if (['impostazioni_widgets.html', 'scatter_analysis.html', 'registrazioni.html', 'missioni.html', 'riproduzione.html'].includes(href)) continue;
+                if (['impostazioni_widgets.html', 'scatter_analysis.html', 'vigneto.html', 'registrazioni.html', 'riproduzione.html', 'autopilota.html'].includes(href)) continue;
                 if (config.roverOrigin) {
                     link.href = new URL(href, config.roverOrigin).href;
                 } else {
@@ -760,6 +761,13 @@
                 const online = r.online !== false;
                 const positionCurrent = online && !r.position_stale;
                 const coords = document.getElementById('rover-coords-display');
+                if (config.sharedMap) {
+                    const sourceLabel = document.getElementById('rover-telemetry-source');
+                    sourceLabel.hidden = false;
+                    sourceLabel.innerText = r.source === 'live' ? 'Telemetria diretta dal Rover'
+                        : r.source === 'archive' ? 'Ultimo campione dell’archivio HP'
+                        : 'Telemetria Rover non disponibile';
+                }
                 if (hasPosition) {
                     coords.innerText = `${positionCurrent ? 'Lat' : 'Ultima posizione · Lat'}: ${lat.toFixed(7)}, Lon: ${lon.toFixed(7)}`;
                     roverMarker.setLatLng([lat, lon]);

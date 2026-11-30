@@ -583,8 +583,6 @@
   };
   if (config.sharedMap) {
     $('recordings-link').hidden = false;
-    $('autopilot-link').hidden = !config.roverOrigin;
-    if (config.roverOrigin) $('autopilot-link').href = new URL('autopilota.html', config.roverOrigin);
     $('generate').hidden = true;
     $('webots-note').textContent = 'Per generare un mondo Webots esporta il rilievo JSON e importalo nella pagina servita dal PC.';
     $('load-shared-boundary').hidden = false;

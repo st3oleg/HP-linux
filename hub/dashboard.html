@@ -25,7 +25,7 @@
 </style>
 <main>
   <h1>Hub dispositivi</h1>
-  <a class="map-link" href="/index.html">Mappa</a>
+  <a class="map-link" href="/index.html">Mappa Live</a>
   <p id="status" role="status">Caricamento…</p>
   <section id="devices" aria-label="Dispositivi"></section>
   <noscript>Attiva JavaScript per aggiornare lo stato dei dispositivi.</noscript>
@@ -50,7 +50,7 @@ function renderHub(hub) {
   return card;
 }
 
-async function openRover(deviceId, url, button) {
+async function openRover(deviceId, button) {
   if (opening.has(deviceId)) return;
   opening.add(deviceId);
   button.disabled = true;
@@ -65,10 +65,11 @@ async function openRover(deviceId, url, button) {
     });
     const result = await response.json();
     if (response.ok && result.status === 'ready') {
-      (tab && !tab.closed ? tab : window).location.href = url.href;
+      (tab && !tab.closed ? tab : window).location.href = result.page_url;
       return;
     }
     const errors = {
+      teleop_unconfigured: 'Configura l’indirizzo HTTPS del Rover nell’Hub prima di aprire Autopilota.',
       rover_unreachable: 'Rover non raggiungibile. Controlla che sia acceso, connesso a Internet e online su Tailscale.',
       socket_unavailable: 'La porta del Rover è chiusa. Controlla che il servizio di avvio su richiesta sia installato e abilitato.',
       rover_start_failed: 'Il Rover ha accettato la connessione, ma il servizio non ha risposto in tempo.',
@@ -142,7 +143,7 @@ function render(device) {
         button.type = 'button';
         button.dataset.rover = device.device_id;
         button.disabled = pending;
-        button.addEventListener('click', () => openRover(device.device_id, url, button));
+        button.addEventListener('click', () => openRover(device.device_id, button));
         const actions = document.createElement('p');
         actions.append(button);
         card.append(actions);

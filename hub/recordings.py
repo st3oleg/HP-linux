@@ -5,7 +5,7 @@ from contextlib import closing
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from urllib.parse import urlencode, urlsplit
 
-from flask import Response, jsonify, request, send_file
+from flask import Response, jsonify, redirect, request, send_file
 
 
 MAX_MISSION_BYTES = 5_000_000
@@ -146,17 +146,21 @@ def register_recordings(app, here, devices, connect):
         archive(source, filename, mission, serialized)
         return jsonify(status="archived")
 
-    @app.get("/registrazioni.html")
+    @app.get("/vigneto.html")
     def vineyard():
-        return send_file(here / "registrazioni.html")
+        return send_file(here / "vigneto.html")
 
     @app.get("/vineyard.js")
     def vineyard_js():
         return send_file(here / "vineyard.js")
 
-    @app.get("/missioni.html")
+    @app.get("/registrazioni.html")
     def recordings_page():
-        return send_file(here / "missioni.html")
+        return send_file(here / "registrazioni.html")
+
+    @app.get("/missioni.html")
+    def legacy_recordings_page():
+        return redirect("/registrazioni.html", code=302)
 
     @app.get("/api/v1/recordings")
     def list_recordings():

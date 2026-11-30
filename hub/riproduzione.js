@@ -723,8 +723,6 @@
   if (shared) {
     for (const id of ['replay-rover-connect', 'save-pc-fence', 'unload']) $(id).hidden = true;
     $('replay-archive').hidden = false;
-    $('replay-teleop').hidden = !config.roverOrigin;
-    if (config.roverOrigin) $('replay-teleop').href = new URL('/autopilota.html', config.roverOrigin).href;
     show('replay-mode', 'Consulta le tracce e prepara i geofence sull’HP. La validazione usa la posizione attuale del Rover e lascia la guida sotto controllo manuale.');
     show('replay-import-label', 'Importa tracce JSON nell’archivio HP');
     show('replay-import-note', 'I file selezionati vengono salvati su HP e rimangono disponibili dopo aver chiuso la pagina.');

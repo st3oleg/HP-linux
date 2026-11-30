@@ -41,7 +41,7 @@ Il collettore Base invia la posizione di riferimento. Per il grafico Base serve 
 
 **Registrazioni** mostra l'archivio delle missioni sull'HP. Dopo aver aggiornato l'Hub e il software Rover, accendi il Rover, selezionalo e premi **Sincronizza nuove missioni**. L'Hub usa l'indirizzo del Rover configurato durante la registrazione e copia i nuovi file JSON da `missions/`. La sincronizzazione si può ripetere per aggiungere registrazioni successive. Le copie sono identificate da Rover e nome del file e rimangono disponibili nel volume Docker `mapdata`, anche a Rover spento. L'anteprima usa le coordinate registrate e il tasto **Scarica JSON** scarica la missione completa.
 
-Quando modifichi `registrazioni.html` o `vineyard.js` sul Rover, aggiorna anche le copie nella cartella `hub`.
+Quando modifichi `vigneto.html` o `vineyard.js` sul Rover, aggiorna anche le copie nella cartella `hub`.
 
 ## Riproduzione
 

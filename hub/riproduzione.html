@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Riproduzione traccia · Terminator</title>
+  <title>Riproduzione · Terminator</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css">
@@ -30,7 +30,7 @@
   <script src="runtime-config.js"></script>
 </head>
 <body>
-  <nav><a href="index.html">Mappa</a><a id="replay-teleop" href="autopilota.html">Teleoperazione</a><a id="replay-archive" href="missioni.html" hidden>Registrazioni</a><a href="registrazioni.html">Rilievo</a></nav>
+  <nav><a href="index.html">Mappa Live</a><a id="replay-teleop" href="autopilota.html">Autopilota</a><a id="replay-archive" href="registrazioni.html" hidden>Registrazioni</a><a href="vigneto.html">Vigneto</a></nav>
   <h1>Riproduzione traccia</h1>
   <p id="replay-mode" class="muted">Preparazione e anteprima live. Questa pagina non avvia il movimento: i motori restano sotto il controllo manuale.</p>
   <section class="panel">
@@ -87,7 +87,7 @@
     <p class="muted">Per chiudere il disegno, clicca il primo vertice. Dopo la modifica, premi di nuovo “Modifica vertici”.</p>
     <label for="fence-file">Importa un file <code>.geojson</code> o <code>.json</code> con un singolo poligono</label>
     <input id="fence-file" type="file" accept=".json,.geojson,application/geo+json">
-    <p class="muted">Non devi caricare alcun file se disegni il geofence qui. Per importarne uno, usa un file salvato in <code>Geofencing</code> oppure il GeoJSON esportato dalla pagina <a href="registrazioni.html">Rilievo</a>.</p>
+    <p class="muted">Non devi caricare alcun file se disegni il geofence qui. Per importarne uno, usa un file salvato in <code>Geofencing</code> oppure il GeoJSON esportato dalla pagina <a href="vigneto.html">Vigneto</a>.</p>
     <button id="use-map-fence" class="secondary" type="button">Usa il geofence selezionato in Mappa Live</button>
     <label for="fence-name">Nome del geofence da salvare</label>
     <input id="fence-name" type="text" maxlength="64" value="Geofence_1">

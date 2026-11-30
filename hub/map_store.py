@@ -60,7 +60,7 @@ def valid_collection(collection):
     return True
 
 
-def register_map(app, here, devices, list_devices, connect_events):
+def register_map(app, here, devices, list_devices, connect_events, *, autopilot_config):
     rover_ids = sorted(device_id for device_id, device in devices.items() if device["device_type"] == "rover")
     db_path = Path(os.environ.get("HUB_MAP_DB", here / "map-data" / "perimeters.sqlite3"))
 
@@ -137,7 +137,7 @@ def register_map(app, here, devices, list_devices, connect_events):
         if len(urls) == 1:
             url = urlsplit(urls[0])
             rover_origin = f"{url.scheme}://{url.netloc}"
-        config = {"sharedMap": True, "roverOrigin": rover_origin}
+        config = {"sharedMap": True, "roverOrigin": rover_origin, **autopilot_config}
         return Response(f"window.TERMINATOR_CONFIG = {json.dumps(config)};", mimetype="application/javascript")
 
     def live_rover_state():
@@ -152,7 +152,12 @@ def register_map(app, here, devices, list_devices, connect_events):
             if not isinstance(sample, dict) or not isinstance(sample.get("rtk_status"), str):
                 continue
             timestamp = sample.get("fix_timestamp")
-            age = max(0.0, time.time() - timestamp) if type(timestamp) in (float, int) and 0 < timestamp < 1e11 else None
+            timestamp = timestamp if type(timestamp) in (float, int) and 0 < timestamp < 1e11 else None
+            age = sample.get("fix_age_seconds")
+            if "fix_age_seconds" not in sample and timestamp is not None:
+                age = max(0.0, time.time() - timestamp)
+            if type(age) not in (float, int) or not 0 <= age < 1e11:
+                age = None
             state = {
                 field: sample[field] if type(sample.get(field)) in (float, int)
                 and abs(sample[field]) < 1e11 and isfinite(sample[field]) else None
@@ -165,7 +170,7 @@ def register_map(app, here, devices, list_devices, connect_events):
             ):
                 state.update(lat=None, lon=None)
             state.update(
-                online=True, age_seconds=age, last_seen=timestamp if age is not None else None,
+                online=True, source="live", age_seconds=age, last_seen=timestamp,
                 rtk_status=sample["rtk_status"] if age is not None and age <= 5 and state["lat"] is not None else "NO FIX",
                 rtcm=sample.get("rtcm") if isinstance(sample.get("rtcm"), dict) else None,
             )
@@ -176,7 +181,7 @@ def register_map(app, here, devices, list_devices, connect_events):
     def map_state():
         devices_data = list_devices().get_json()
         devices_state = devices_data["devices"]
-        result = {"rover": {"lat": None, "lon": None, "online": False}, "base": None}
+        result = {"rover": {"lat": None, "lon": None, "online": False, "source": "unavailable"}, "base": None}
         for kind in ("rover", "base"):
             candidates = [device for device in devices_state if device["device_type"] == kind and device["status_event"]]
             if not candidates:
@@ -206,6 +211,8 @@ def register_map(app, here, devices, list_devices, connect_events):
                     "lon": rover.get("lon"),
                     "rtk_status": rover.get("rtk_status"),
                     "online": online,
+                    "position_stale": True,
+                    "source": "archive",
                     "rtcm": rtcm if isinstance(rtcm, dict) else None,
                     "last_seen": rover.get("fix_timestamp"),
                     "age_seconds": device["status_age_seconds"],

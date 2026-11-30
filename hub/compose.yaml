@@ -32,6 +32,8 @@ services:
       PGPASSWORD: ${HUB_INGEST_PASSWORD:?Eseguire prima il setup}
       HUB_DEVICES_JSON: ${HUB_DEVICES_JSON:?Eseguire prima il setup}
       HUB_DISPLAY_NAME: ${HUB_DISPLAY_NAME:-HP Ubuntu}
+      HUB_WEB_ORIGIN: ${HUB_WEB_ORIGIN:-https://stefano-hp-notebook.taildc6798.ts.net}
+      HUB_ROVER_HTTPS_ORIGIN: ${HUB_ROVER_HTTPS_ORIGIN:-}
       HUB_STALE_AFTER_SECONDS: ${HUB_STALE_AFTER_SECONDS:-30}
     volumes:
       - mapdata:/app/map-data

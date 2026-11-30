@@ -32,6 +32,18 @@ def canonical_json(value):
     return json.dumps(value, allow_nan=False, ensure_ascii=False)
 
 
+def https_origin(value):
+    value = value.strip().rstrip("/")
+    if not value:
+        return ""
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?", value):
+        raise ValueError("Indirizzo HTTPS non valido")
+    parsed = urlsplit(value)
+    if parsed.port == 0:
+        raise ValueError("Porta HTTPS non valida")
+    return value
+
+
 def create_app():
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 65536
@@ -57,6 +69,14 @@ def create_app():
         ):
             raise ValueError("Identità o token del dispositivo non valido")
         tokens.add(token)
+
+    hub_web_origin = https_origin(os.environ.get("HUB_WEB_ORIGIN", "https://stefano-hp-notebook.taildc6798.ts.net"))
+    rover_https_origin = https_origin(os.environ.get("HUB_ROVER_HTTPS_ORIGIN", ""))
+    configured_rovers = [
+        device_id for device_id, device in devices.items()
+        if device["device_type"] == "rover" and device.get("dashboard_url")
+    ]
+    teleop_rover = configured_rovers[0] if len(configured_rovers) == 1 and hub_web_origin and rover_https_origin else None
 
     def connect():
         return psycopg.connect(connect_timeout=3, row_factory=dict_row)
@@ -144,7 +164,14 @@ def create_app():
             stale_after_seconds=stale_after,
         )
 
-    register_map(app, HERE, devices, list_devices, connect)
+    register_map(
+        app, HERE, devices, list_devices, connect,
+        autopilot_config={"hubWebOrigin": hub_web_origin, "roverHttpsOrigin": rover_https_origin if teleop_rover else ""},
+    )
+
+    @app.get("/autopilota.html")
+    def autopilota():
+        return send_file(HERE / "autopilota.html")
 
     @app.post("/api/v1/devices/<device_id>/open")
     def open_rover(device_id):
@@ -158,6 +185,8 @@ def create_app():
             return jsonify(error="page_unconfigured"), 404
         if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/autopilota\.html", page):
             return jsonify(error="page_unconfigured"), 404
+        if teleop_rover != device_id:
+            return jsonify(error="teleop_unconfigured"), 503
         target = urlsplit(page)
         try:
             port = target.port
@@ -181,7 +210,7 @@ def create_app():
             connection.request("HEAD", "/healthz")
             with connection.getresponse() as response:
                 if response.status == 200:
-                    return jsonify(status="ready")
+                    return jsonify(status="ready", page_url=hub_web_origin + "/autopilota.html")
                 if response.status == 404:
                     return jsonify(error="rover_health_missing"), 502
                 return jsonify(error="rover_not_ready"), 502

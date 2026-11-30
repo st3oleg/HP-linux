@@ -35,12 +35,32 @@ sudo systemctl enable --now terminator-rover.socket
 
 Il socket è in ascolto sull'IP Tailscale del Rover. La prima connessione alla porta 8080 avvia `telemetry_server.py` con `BASE_TAILSCALE_HOST=100.85.248.82`. Il Rover legge le coordinate della Base da `GET /api/state`. Il servizio rimane in esecuzione dopo la chiusura della pagina. Se usi un indirizzo Tailscale diverso, aggiorna `ListenStream=` nel file socket e l'URL nell'hub. Il file di credenziali opzionale per l'invio eventi resta in `/home/terminator/.config/terminator/rover-01.env`.
 
-Aggiorna prima il Rover a una versione che espone `/healthz` nel filesystem persistente, poi ricostruisci l'Hub sull'HP con `bash hub/start-hub.sh`. Quando premi **Apri la pagina del Rover**, la connessione attiva il socket systemd. L'Hub attende la risposta HTTP 200 da `HEAD /healthz`, quindi il browser apre la plancia all'indirizzo configurato. Il controllo di disponibilità conferma che il servizio HTTP è pronto. Lo stato dei sensori e della guida si verifica dalla plancia. Se il Rover è irraggiungibile, l'hub chiede di controllare alimentazione, connessione Internet e Tailscale. Se la porta risponde ma la pagina non è pronta, controlla sul Raspberry:
+Aggiorna prima il Rover a una versione che espone `/healthz` nel filesystem persistente, poi ricostruisci l'Hub sull'HP con `bash hub/start-hub.sh`. Quando premi **Apri la pagina del Rover**, la connessione attiva il socket systemd. L'Hub attende la risposta HTTP 200 da `HEAD /healthz`, quindi il browser apre la plancia sull'HP. Per attivare il collegamento diretto della plancia, configura la sezione seguente. Il controllo di disponibilità conferma che il servizio HTTP è pronto. Lo stato dei sensori e della guida si verifica dalla plancia. Se il Rover è irraggiungibile, l'hub chiede di controllare alimentazione, connessione Internet e Tailscale. Se la porta risponde ma la pagina non è pronta, controlla sul Raspberry:
 
 ```bash
 sudo systemctl status terminator-rover.socket terminator-rover.service
 sudo journalctl -u terminator-rover.service -n 50 --no-pager
 ```
+
+### Autopilota dall'HP con collegamento diretto al Rover
+
+La plancia viene servita dall'HP. Il browser apre il WebSocket e i flussi video sul Rover tramite Tailscale Serve. Le pagine Camera di test restano sul Rover.
+
+Aggiorna prima il codice del Rover e installa la nuova unità `terminator-rover.socket` nel filesystem persistente. L'unità aggiunge `127.0.0.1:8080` per il proxy Tailscale. A Rover fermo, riavvia e controlla che l'unità mostri in ascolto sia l'indirizzo Tailscale sia il loopback. Con `overlayroot`, anche la configurazione di Tailscale deve essere scritta sul filesystem persistente.
+
+Sul Rover, verifica che i percorsi siano liberi con `sudo tailscale serve status`. Configura queste route HTTPS di Serve e limita l'accesso alla porta 443 del Rover ai dispositivi GCS autorizzati dalle regole della tailnet. [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve)
+
+```bash
+sudo tailscale serve --bg --https=443 --set-path=/ws http://127.0.0.1:8080/ws/hub
+sudo tailscale serve --bg --https=443 --set-path=/video/csi http://127.0.0.1:8080/camera/csi
+sudo tailscale serve --bg --https=443 --set-path=/video/usb1 http://127.0.0.1:8081
+sudo tailscale serve --bg --https=443 --set-path=/video/usb2 http://127.0.0.1:8082
+sudo tailscale serve status
+```
+
+Nel file `hub/.env` sull'HP imposta `HUB_ROVER_HTTPS_ORIGIN` all'indirizzo HTTPS del **Rover** mostrato da Serve, senza il percorso. `HUB_WEB_ORIGIN` può sovrascrivere l'indirizzo HTTPS predefinito dell'HP. Il Rover ricava l'origine web consentita da `ROVER_HUB_URL`. Se l'indirizzo della plancia è diverso, imposta `ROVER_HP_WEB_ORIGIN` nel file di ambiente del servizio sul Rover. La plancia HP richiede un solo Rover configurato nell'Hub. Ricostruisci l'Hub con `bash hub/start-hub.sh`.
+
+Dalla GCS apri **Apri la pagina del Rover** con il Rover fermo. L'URL nella barra deve essere quello dell'HP e la plancia deve indicare **ONLINE** con la telemetria del Rover. Verifica le tre camere effettivamente collegate. Le richieste WebSocket e video del browser devono avere come destinazione l'indirizzo Tailscale del Rover. Le vecchie pagine del Rover possono essere rimosse dopo il collaudo, inclusa la prova supervisionata dell'arresto per perdita del collegamento.
 
 ### Verifica dopo l'installazione
 
