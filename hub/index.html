@@ -714,7 +714,8 @@
         let mapCenteredOnce = false;
         let baseMapCenteredOnce = false;
 
-        const roverMarker = L.circleMarker([0, 0], { radius: 9, fillColor: "#3b82f6", color: "#fff", weight: 2.5, fillOpacity: 0.95 });
+        map.createPane('roverPositionPane').style.zIndex = '610';
+        const roverMarker = L.circleMarker([0, 0], { pane: 'roverPositionPane', radius: 9, fillColor: "#3b82f6", color: "#fff", weight: 2.5, fillOpacity: 0.95 });
         roverMarker.bindPopup("<b>Rover Terminator</b>");
 
         const baseIcon = L.divIcon({

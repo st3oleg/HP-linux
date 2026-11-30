@@ -148,6 +148,8 @@
         const historyButton = document.getElementById('btn-scatter-history');
         const baseStatus = document.getElementById('base-stream-status');
         let liveSince = 0;
+        let roverStream = '';
+        let roverCursor = 0;
         let loadingHistory = false;
         const MAX_POINTS = 3000; 
         const R_EARTH = 6378137.0; 
@@ -188,7 +190,7 @@
             historyButton.disabled = isAnalyzing;
             if (isAnalyzing) {
                 document.getElementById('scatter-history-status').textContent = '';
-                liveSince = Date.now() / 1000;
+                liveSince = performance.now() / 1000;
                 roverDataArray = [];
                 baseDataArray = [];
                 lastRoverFixTime = null;
@@ -235,8 +237,13 @@
             }
         }
 
-        async function readHubSamples(windowName) {
-            const response = await fetch('/api/v1/map/scatter?window=' + windowName, {
+        async function readHubSamples(windowName, cursor, stream) {
+            const query = new URLSearchParams({window: windowName});
+            if (cursor !== undefined) {
+                query.set('after', cursor);
+                query.set('stream', stream);
+            }
+            const response = await fetch('/api/v1/map/scatter?' + query, {
                 cache: 'no-store', signal: AbortSignal.timeout(5000)
             });
             if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -245,31 +252,33 @@
 
         async function pollHub() {
             const session = liveSince;
+            const analyzing = isAnalyzing;
             try {
-                const { rover_id: roverId, samples } = await readHubSamples('live');
-                const latest = samples.at(-1);
-                const recent = latest && Date.now() / 1000 - latest.fix_timestamp <= 30;
-                setConnectionStatus(
-                    roverId ? (recent ? roverId + ' · campioni ricevuti' : roverId + ' · nessun fix recente')
-                        : 'Nessun Rover registrato',
-                    Boolean(recent)
-                );
-                document.getElementById('rover-fix-status').innerText = recent ? latest.rtk_status : '--';
-                if (isAnalyzing && liveSince === session) {
-                    const additions = samples.filter(sample =>
-                        sample.fix_timestamp >= session && sample.fix_timestamp > (lastRoverFixTime ?? 0));
+                const { rover_id: roverId, stream, rtk_status: status, samples } =
+                    await readHubSamples('live', analyzing ? roverCursor : undefined, roverStream);
+                setConnectionStatus(roverId ? roverId + ' · collegato' : 'Nessun Rover registrato', Boolean(roverId));
+                document.getElementById('rover-fix-status').innerText = status || '--';
+                if (isAnalyzing !== analyzing || liveSince !== session) return;
+
+                if (stream !== roverStream) {
+                    roverStream = stream;
+                    roverCursor = 0;
+                }
+                if (analyzing) {
+                    const elapsed = performance.now() / 1000 - session;
+                    const additions = samples.filter(sample => sample.sequence > roverCursor && sample.age_seconds <= elapsed);
                     if (additions.length) {
                         roverDataArray = roverDataArray.concat(additions).slice(-MAX_POINTS);
-                        lastRoverFixTime = additions.at(-1).fix_timestamp;
                         updateCharts(roverDataArray, 'rover');
                     }
                 }
+                if (samples.length) roverCursor = samples.at(-1).sequence;
             } catch (error) {
-                setConnectionStatus('Archivio HP non raggiungibile', false);
+                setConnectionStatus('Telemetria Rover non raggiungibile', false);
                 document.getElementById('rover-fix-status').innerText = '--';
                 console.warn(error);
             } finally {
-                window.setTimeout(pollHub, 5000);
+                window.setTimeout(pollHub, isAnalyzing ? 1000 : 1500);
             }
         }
 
@@ -444,7 +453,7 @@
         changeScale();
         if (shared) {
             historyButton.hidden = false;
-            document.getElementById('scatter-source').textContent = 'Archivio HP';
+            document.getElementById('scatter-source').textContent = 'Rover tramite HP';
             baseStatus.textContent = 'L’Hub riceve la posizione di riferimento della Base, che non è una serie di campioni GNSS.';
             pollHub();
         } else {

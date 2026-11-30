@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from http.client import HTTPException
 from math import isfinite
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from recordings import read_rover, register_recordings
 
@@ -94,7 +94,26 @@ def register_map(app, here, devices, list_devices, connect_events, *, autopilot_
         if not rover_ids:
             return jsonify(rover_id=None, samples=[])
         rover_id = rover_ids[0]
-        seconds = 900 if window == "history" else 45
+        if window == "live":
+            origin = devices[rover_id].get("dashboard_url")
+            if not origin:
+                return jsonify(error="rover_unconfigured"), 503
+            cursor = request.args.get("after")
+            stream = request.args.get("stream", "")
+            if cursor is not None and (not cursor.isascii() or not cursor.isdecimal() or len(cursor) > 15):
+                return jsonify(error="invalid_cursor"), 400
+            path = "/api/map/scatter"
+            if cursor is not None:
+                path += "?" + urlencode({"after": cursor, "stream": stream[:32]})
+            try:
+                data = read_rover(origin, path, 256_000, timeout=2)
+            except (OSError, HTTPException, ValueError, RecursionError):
+                return jsonify(error="rover_unavailable"), 502
+            if not isinstance(data, dict) or not isinstance(data.get("samples"), list):
+                return jsonify(error="invalid_rover_response"), 502
+            return jsonify(rover_id=rover_id, **data)
+
+        seconds = 900
         now = time.time()
         with connect_events() as db:
             rows = db.execute(

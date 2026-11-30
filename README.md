@@ -31,7 +31,7 @@ Le copie `hub/index.html` e `hub/impostazioni_widgets.html` permettono di instal
 
 ## Analisi Scatter
 
-Dalla Mappa Live, apri **Scatter Analysis**. L'HP serve la schermata e legge da PostgreSQL i campioni GNSS inviati dal Rover registrato all'Hub. **Avvia** mostra i fix ricevuti durante l'analisi. **Ultimi 15 minuti** mostra i fix che l'Hub ha già ricevuto, anche a Rover spento. Interpreta la dispersione solo quando il Rover era fermo. L'invio di stato all'Hub avviene normalmente ogni 10 secondi.
+Dalla Mappa Live, apri **Analisi Scatter**. **Avvia** raccoglie direttamente dal Rover un campione valido per secondo GNSS, fino a 1 Hz. Il Rover tiene in memoria gli ultimi 900 campioni. L'HP recupera i campioni arretrati dopo ritardi temporanei finché sono in memoria. **Ultimi 15 minuti** usa i campioni archiviati in PostgreSQL, ricevuti normalmente ogni 10 secondi e disponibili anche a Rover spento. Interpreta la dispersione solo quando il Rover era fermo.
 
 Il collettore Base invia la posizione di riferimento. Per il grafico Base serve una serie di misure GNSS con timestamp di fix. La pagina servita direttamente dal Rover mantiene il WebSocket locale. Aggiorna anche `hub/scatter_analysis.html` quando cambi la copia `static/scatter_analysis.html` nel Rover.
 
