@@ -482,6 +482,8 @@
         const selectedGeofenceStyle = { color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 0.3, weight: 4 };
         const geofenceStorageKey = 'terminator_zones_geojson';
         const selectedGeofenceKey = 'terminator_selected_geofence_id';
+        const replayGeofenceKey = 'terminator_hp_replay_geofence';
+        let replayGeofenceId = null;
         let selectedGeofenceId = null;
         let revision = null;
         let saveQueue = Promise.resolve();
@@ -509,7 +511,9 @@
             const feature = layer.toGeoJSON();
             const properties = { ...(layer.feature?.properties || {}) };
             if (!properties.replay_id) {
-                properties.replay_id = `area-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                properties.replay_id = config.sharedMap && layer.feature
+                    ? 'geometry:' + JSON.stringify(layer.feature.geometry.coordinates)
+                    : `area-${Date.now()}-${Math.random().toString(36).slice(2)}`;
             }
             layer.feature = { type: 'Feature', properties, geometry: feature.geometry };
             if (!layer._replaySelectionHandler) {
@@ -528,10 +532,12 @@
             const selectable = layers.filter(layer => layer.toGeoJSON().geometry.type === 'Polygon');
             const ids = selectable.map(ensureGeofenceId);
             if (!ids.includes(selectedGeofenceId)) {
-                selectedGeofenceId = ids.length === 1 ? ids[0] : null;
+                selectedGeofenceId = !config.sharedMap && ids.length === 1 ? ids[0] : null;
             }
+            const replayIndex = ids.indexOf(replayGeofenceId);
+            const highlightedId = replayIndex >= 0 ? replayGeofenceId : selectedGeofenceId;
             layers.forEach((layer) => {
-                layer.setStyle(layer.feature?.properties?.replay_id === selectedGeofenceId
+                layer.setStyle(layer.feature?.properties?.replay_id === highlightedId
                     ? selectedGeofenceStyle : geofenceStyle);
             });
             if (!config.sharedMap) {
@@ -540,9 +546,10 @@
             }
             const selectedIndex = ids.indexOf(selectedGeofenceId);
             if (config.sharedMap) {
-                document.getElementById('geofence-selection').innerText = selectedIndex >= 0
-                    ? `Area ${selectedIndex + 1} evidenziata.`
-                    : layers.length ? 'Clicca un perimetro per evidenziare un’area.' : '';
+                document.getElementById('geofence-selection').innerText = replayIndex >= 0
+                    ? `${selectable[replayIndex].feature.properties.name || 'Area ' + (replayIndex + 1)} selezionata in Riproduzione.`
+                    : selectedIndex >= 0 ? `Area ${selectedIndex + 1} evidenziata.`
+                        : layers.length ? 'Clicca un perimetro per evidenziare un’area.' : '';
                 return;
             }
             document.getElementById('geofence-selection').innerText = selectedIndex >= 0
@@ -699,6 +706,18 @@
                 console.error(error);
             }
             updateGeofenceCount();
+        }
+        if (config.sharedMap) {
+            function readReplayGeofence() {
+                try { replayGeofenceId = localStorage.getItem(replayGeofenceKey); }
+                catch { replayGeofenceId = null; }
+                syncGeofenceSelection();
+            }
+            readReplayGeofence();
+            window.addEventListener('storage', event => {
+                if (event.key === replayGeofenceKey || event.key === null) readReplayGeofence();
+            });
+            window.addEventListener('pageshow', readReplayGeofence);
         }
         loadGeofences();
 

@@ -7,6 +7,7 @@
   const shared = config.sharedMap === true;
   const archiveUrl = '/api/v1/recordings';
   const perimeterUrl = '/api/v1/map/perimeters';
+  const replayGeofenceKey = 'terminator_hp_replay_geofence';
   let archivedMissions = [];
   let sharedFences = [];
   let fenceRequest = 0;
@@ -171,39 +172,58 @@
     }
   }
 
+  function setSharedFenceSelection(id = '') {
+    $('saved-fences').value = id;
+    try {
+      if (id) localStorage.setItem(replayGeofenceKey, id);
+      else localStorage.removeItem(replayGeofenceKey);
+    } catch (error) {
+      console.warn('Selezione non condivisa con Mappa Live:', error);
+    }
+  }
+
   async function loadSharedFences({ openSelected = false } = {}) {
     const request = ++fenceRequest;
     try {
       const { collection } = await readHub(perimeterUrl);
       if (request !== fenceRequest) return;
       sharedFences = collection.features.filter(item => item.geometry?.type === 'Polygon' && item.geometry.coordinates.length === 1);
-      const previous = $('saved-fences').value;
-      $('saved-fences').replaceChildren(
-        new Option('Scegli un geofence', ''),
-        ...sharedFences.map((item, index) => new Option(item.properties?.name || `Area ${index + 1}`, item.properties?.replay_id || String(index)))
-      );
-      if (Array.from($('saved-fences').options).some(option => option.value === previous)) $('saved-fences').value = previous;
-      const index = $('saved-fences').selectedIndex - 1;
-      if (openSelected && index >= 0) openSharedFence();
-      else if (openSelected && sharedFences.length === 1) {
-        $('saved-fences').selectedIndex = 1;
-        openSharedFence();
-      } else if (openSelected) show('fence-status', 'Scegli un geofence dall’archivio HP.');
+      const previous = stored(replayGeofenceKey);
+      const options = sharedFences.map((item, index) => new Option(
+        item.properties?.name || `Area ${index + 1}`,
+        item.properties?.replay_id || 'geometry:' + JSON.stringify(item.geometry.coordinates)
+      ));
+      $('saved-fences').replaceChildren(new Option('Scegli un geofence', ''), ...options);
+      if (options.some(option => option.value === previous)) {
+        $('saved-fences').value = previous;
+        if (openSelected) openSharedFence();
+      } else if (previous || openSelected) {
+        clearSharedFence();
+      }
     } catch (error) {
       if (request === fenceRequest) show('fence-status', 'Archivio geofence HP non disponibile: ' + error.message);
     }
   }
 
+  function clearSharedFence() {
+    setSharedFenceSelection();
+    importedFence = null;
+    fenceOverride = false;
+    applyFence(null, 'Scegli un geofence dall’archivio HP.');
+  }
+
   function openSharedFence() {
     const feature = sharedFences[$('saved-fences').selectedIndex - 1];
-    if (!feature) return show('fence-save-status', 'Seleziona un geofence dall’archivio HP.');
+    if (!feature) return clearSharedFence();
     try {
       importedFence = normalizeFence(feature);
       fenceOverride = true;
       localFenceSource = 'Geofence caricato dall’archivio HP.';
       $('fence-name').value = feature.properties?.name || 'Geofence_1';
       readSelectedFence();
+      setSharedFenceSelection($('saved-fences').value);
     } catch (error) {
+      clearSharedFence();
       show('fence-status', 'Geofence non leggibile: ' + error.message);
     }
   }
@@ -423,6 +443,7 @@
     try {
       layer.setStyle({color: '#f59e0b', weight: 4, fillOpacity: 0.15});
       importedFence = normalizeFence(layer.toGeoJSON());
+      if (shared) setSharedFenceSelection();
       fenceOverride = true;
       localFenceSource = status;
       applyFence(importedFence, status, false);
@@ -555,6 +576,7 @@
     try {
       if (file.size > 1_000_000) throw new Error('File troppo grande (massimo 1 MB)');
       importedFence = normalizeFence(JSON.parse(await file.text()));
+      if (shared) setSharedFenceSelection();
       fenceOverride = true;
       localFenceSource = `Geofence importato: ${file.name}`;
       $('fence-name').value = importedFence.properties?.name || file.name.replace(/\.(geojson|json)$/i, '');
@@ -562,13 +584,11 @@
     } catch (error) { show('fence-status', `GeoJSON non leggibile: ${error.message}`); }
   };
   $('use-map-fence').onclick = () => {
+    $('fence-file').value = '';
+    if (shared) return loadSharedFences({ openSelected: true });
     importedFence = null;
     fenceOverride = false;
-    $('fence-file').value = '';
-    if (shared) {
-      applyFence(null, 'Caricamento dei geofence dall’HP…');
-      loadSharedFences({ openSelected: true });
-    } else readSelectedFence();
+    readSelectedFence();
   };
   $('fence-draw').onclick = () => {
     if (!ensureMap() || !geoMap.pm) return show('fence-status', 'Disegno non disponibile: importa un GeoJSON.');
@@ -580,6 +600,7 @@
     geoMap.pm.toggleGlobalEditMode();
   };
   $('fence-clear').onclick = () => {
+    if (shared) setSharedFenceSelection();
     fenceLayers?.clearLayers();
     importedFence = null;
     fenceOverride = true;
@@ -616,6 +637,7 @@
         });
         await loadSharedFences();
         $('saved-fences').value = feature.properties.replay_id;
+        openSharedFence();
         show('fence-save-status', 'Nuovo geofence salvato su HP.');
       } catch (error) {
         show('fence-save-status', 'Salvataggio su HP non riuscito: ' + error.message);
@@ -721,6 +743,7 @@
   });
   ensureMap();
   if (shared) {
+    $('saved-fences').onchange = openSharedFence;
     for (const id of ['replay-rover-connect', 'save-pc-fence', 'unload']) $(id).hidden = true;
     $('replay-archive').hidden = false;
     show('replay-mode', 'Consulta le tracce e prepara i geofence sull’HP. La validazione usa la posizione attuale del Rover e lascia la guida sotto controllo manuale.');
