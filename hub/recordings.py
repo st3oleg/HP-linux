@@ -110,7 +110,11 @@ def register_recordings(app, here, devices, connect):
             ).fetchone()
         if row is None:
             return jsonify(error="mission_not_archived"), 404
-        body = json.dumps({"mission": json.loads(row[0]), "geofence": data.get("geofence")}).encode()
+        payload = {"mission": json.loads(row[0]), "geofence": data.get("geofence"),
+                   "calibration": data.get("calibration")}
+        if "entry_radius_m" in data:
+            payload["entry_radius_m"] = data["entry_radius_m"]
+        body = json.dumps(payload).encode()
         try:
             result = read_rover(
                 sources[rover_id], "/api/replay/validate", 65536, body=body, token=devices[rover_id]["token"]

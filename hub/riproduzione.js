@@ -30,6 +30,8 @@
   let fenceOverride = false;
   let localFenceSource = '';
   let hasLoaded = false;
+  let headingMeasurement = null;
+  let approachLayer = null;
 
   function stored(key) { try { return localStorage.getItem(key); } catch { return null; } }
   function store(key, value) { try { localStorage.setItem(key, value); } catch { /* file:// may have opaque storage */ } }
@@ -157,6 +159,57 @@
 
   function missionUrl(item) {
     return `${archiveUrl}/${encodeURIComponent(item.device_id)}/mission?${new URLSearchParams({ filename: item.filename })}`;
+  }
+
+  function clearApproachPreview() {
+    if (approachLayer) {
+      approachLayer.remove();
+      approachLayer = null;
+    }
+    show('approach-status', null);
+  }
+
+  async function measureHeading() {
+    headingMeasurement = null;
+    clearApproachPreview();
+    const button = $('measure-heading');
+    button.disabled = true;
+    try {
+      const samples = [];
+      const deadline = performance.now() + 10000;
+      while (performance.now() < deadline) {
+        show('heading-measurement-status', `Misura in corso · ${Math.ceil((deadline - performance.now()) / 1000)} s`);
+        const { rover } = await readHub('/api/v1/map/state', { signal: AbortSignal.timeout(2500), cache: 'no-store' });
+        if (rover.source !== 'live' || rover.rtk_status !== 'FIX'
+            || !Number.isFinite(rover.age_seconds) || rover.age_seconds > 1.5
+            || ![rover.lat, rover.lon, rover.last_seen].every(Number.isFinite)) {
+          throw new Error('Serve un RTK FIX live per tutta la misura.');
+        }
+        if (samples.length === 0 || rover.last_seen > samples.at(-1).last_seen) samples.push(rover);
+        const remaining = deadline - performance.now();
+        if (remaining > 0) await new Promise(resolve => setTimeout(resolve, Math.min(500, remaining)));
+      }
+      if (samples.length < 5) throw new Error('Campioni GNSS insufficienti.');
+      const first = samples[0];
+      const toRadians = Math.PI / 180;
+      const points = samples.map(({ lat, lon }) => [
+        (lon - first.lon) * toRadians * R * Math.cos(first.lat * toRadians),
+        (lat - first.lat) * toRadians * R
+      ]);
+      const [east, north] = points.at(-1);
+      const length = Math.hypot(east, north);
+      if (length < 1) throw new Error('Spostamento insufficiente: serve almeno un metro.');
+      const deviation = Math.max(...points.map(([x, y]) => Math.abs(x * north - y * east) / length));
+      if (deviation > 0.15) throw new Error('Spostamento non rettilineo: ripeti la misura.');
+      const heading = (Math.atan2(east, north) / toRadians + 360) % 360;
+      const last = samples.at(-1);
+      headingMeasurement = { heading_deg: heading, lat: last.lat, lon: last.lon, fix_timestamp: last.last_seen };
+      show('heading-measurement-status', `Orientamento stimato: ${heading.toFixed(1)}° da nord su ${meters(length)}.`);
+    } catch (error) {
+      show('heading-measurement-status', 'Misura interrotta. ' + error.message);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   async function loadSharedMissions() {
@@ -461,6 +514,7 @@
     if (bounds.isValid()) geoMap.fitBounds(bounds.pad(0.2), {maxZoom: 19});
   }
   function drawGeoMap(points) {
+    clearApproachPreview();
     if (!ensureMap() || !points.length) return;
     if (geoRoute) geoMap.removeLayer(geoRoute);
     const latlngs = points.map(point => [Number(point.lat), Number(point.lon)]);
@@ -489,6 +543,7 @@
   function applyFence(nextFence, status, updateMap = true) {
     const nextSignature = nextFence ? JSON.stringify(nextFence) : null;
     const changed = fenceSignature !== nextSignature;
+    if (changed) clearApproachPreview();
     if (changed && fenceSignature !== null) {
       if (hasLoaded) send({type: 'replay_unload'});
       hasLoaded = false;
@@ -685,6 +740,9 @@
       if (!item || !fence || !selectedTrace || validating) return;
       const previousTrace = selectedTrace;
       const previousFence = fence;
+      const calibration = headingMeasurement;
+      const entryRadius = Number($('entry-radius').value);
+      clearApproachPreview();
       validating = true;
       $('load').disabled = true;
       show('message', 'Validazione con il Rover in corso…');
@@ -692,9 +750,13 @@
       try {
         const data = await readHub(archiveUrl + '/validate', {
           method: 'POST', headers: {'Content-Type': 'application/json', 'X-Map-Action': 'validate-replay'},
-          body: JSON.stringify({ device_id: item.device_id, filename: item.filename, geofence: previousFence })
+          body: JSON.stringify({
+            device_id: item.device_id, filename: item.filename, geofence: previousFence,
+            calibration, entry_radius_m: entryRadius
+          })
         });
-        if (previousTrace !== selectedTrace || previousFence !== fence) {
+        if (previousTrace !== selectedTrace || previousFence !== fence || calibration !== headingMeasurement
+            || entryRadius !== Number($('entry-radius').value)) {
           show('message', 'Traccia o geofence cambiati. Avvia una nuova validazione.');
           return;
         }
@@ -702,6 +764,13 @@
         const preview = data.preview;
         if (data.ok && preview) {
           show('active-mission', item.filename);
+          if (data.approach) {
+            const approach = data.approach;
+            show('approach-status', approach.reason);
+            if (approach.segment && geoMap) {
+              approachLayer = L.polyline(approach.segment, { color: '#f59e0b', dashArray: '6 6' }).addTo(geoMap);
+            }
+          }
           show('reason', preview.reason || '—');
           show('heading', preview.heading_source || '—');
           show('cross', meters(preview.cross_track_error_m));
@@ -744,6 +813,10 @@
   ensureMap();
   if (shared) {
     $('saved-fences').onchange = openSharedFence;
+    $('replay-heading-calibration').hidden = false;
+    $('measure-heading').onclick = measureHeading;
+    $('entry-radius').onchange = clearApproachPreview;
+    $('approach-label').hidden = $('approach-status').hidden = false;
     for (const id of ['replay-rover-connect', 'save-pc-fence', 'unload']) $(id).hidden = true;
     $('replay-archive').hidden = false;
     show('replay-mode', 'Consulta le tracce e prepara i geofence sull’HP. La validazione usa la posizione attuale del Rover e lascia la guida sotto controllo manuale.');

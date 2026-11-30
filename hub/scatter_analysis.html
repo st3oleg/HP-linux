@@ -26,7 +26,6 @@
     <!-- Navbar -->
     <nav class="w-full bg-white dark:bg-slate-900 border-b border-slate-300 dark:border-slate-700 shadow-md px-6 py-4 flex justify-between items-center sticky top-0 z-50">
         <div class="font-bold text-xl tracking-wide flex items-center gap-3">
-            <span class="text-blue-500 text-2xl">🎯</span> 
             <span>RTK<span class="text-blue-500 font-black">GCS</span> · Analisi Scatter</span>
         </div>
         <div class="flex gap-4 items-center">
@@ -73,11 +72,11 @@
         <p id="scatter-history-status" role="status" class="text-sm text-slate-500 empty:hidden"></p>
 
         <!-- GRIGLIA GRAFICI -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div id="scatter-layout" class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <!-- COLONNA SINISTRA: ROVER -->
             <div class="flex flex-col gap-4 bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 relative overflow-hidden">
                 <div class="flex justify-between items-center border-b border-slate-200 dark:border-slate-700 pb-2">
-                    <h2 class="text-2xl font-black text-blue-500 flex items-center gap-2">🎯 ROVER</h2>
+                    <h2 class="text-2xl font-black text-blue-500 flex items-center gap-2">Rover</h2>
                     <span class="text-xs font-mono bg-slate-100 dark:bg-slate-900 px-3 py-1 rounded text-slate-500">Campioni: <span id="rover-count">0</span> / 3000</span>
                 </div>
                 
@@ -87,7 +86,7 @@
                         <div class="text-green-500 font-mono font-black" id="rover-cep">0.0 cm</div>
                     </div>
                     <div class="bg-slate-100 dark:bg-slate-900 p-2 rounded-lg text-center border border-red-500/30">
-                        <div class="text-[10px] text-slate-500 uppercase font-bold">2DRMS (95%)</div>
+                        <div class="text-[10px] text-slate-500 uppercase font-bold">2DRMS</div>
                         <div class="text-red-500 font-mono font-black" id="rover-drms">0.0 cm</div>
                     </div>
                 </div>
@@ -97,9 +96,9 @@
             </div>
 
             <!-- COLONNA DESTRA: ANTENNA BASE -->
-            <div class="flex flex-col gap-4 bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 relative overflow-hidden">
+            <div id="base-panel" class="flex flex-col gap-4 bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 relative overflow-hidden">
                 <div class="flex justify-between items-center border-b border-slate-200 dark:border-slate-700 pb-2">
-                    <h2 class="text-2xl font-black text-orange-500 flex items-center gap-2">📡 ANTENNA (Base)</h2>
+                    <h2 class="text-2xl font-black text-orange-500 flex items-center gap-2">Antenna Base</h2>
                     <span class="text-xs font-mono bg-slate-100 dark:bg-slate-900 px-3 py-1 rounded text-slate-500">Campioni: <span id="base-count">0</span> / 3000</span>
                 </div>
                 <p id="base-stream-status" class="text-xs text-slate-500 dark:text-slate-400">Il server non sta pubblicando campioni GNSS della Base.</p>
@@ -110,7 +109,7 @@
                         <div class="text-green-500 font-mono font-black" id="base-cep">0.0 cm</div>
                     </div>
                     <div class="bg-slate-100 dark:bg-slate-900 p-2 rounded-lg text-center border border-red-500/30">
-                        <div class="text-[10px] text-slate-500 uppercase font-bold">2DRMS (95%)</div>
+                        <div class="text-[10px] text-slate-500 uppercase font-bold">2DRMS</div>
                         <div class="text-red-500 font-mono font-black" id="base-drms">0.0 cm</div>
                     </div>
                 </div>
@@ -121,21 +120,21 @@
         </div>
 
         <!-- SEZIONE SPIEGAZIONE -->
-        <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 mt-4">
-            <h3 class="text-xl font-black text-slate-800 dark:text-white mb-4 border-b border-slate-200 dark:border-slate-700 pb-2">📘 Come leggere questa diagnostica</h3>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm text-slate-600 dark:text-slate-400">
+        <div id="scatter-guide" class="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 mt-4">
+            <h3 class="text-xl font-black text-slate-800 dark:text-white mb-4 border-b border-slate-200 dark:border-slate-700 pb-2">Come leggere questa diagnostica</h3>
+            <div id="scatter-guide-body" class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm text-slate-600 dark:text-slate-400">
                 <div>
                     <h4 class="font-bold text-blue-500 mb-2">I Grafici</h4>
                     <ul class="list-disc pl-5 space-y-2">
-                        <li><strong class="text-slate-800 dark:text-slate-200">Scatter Plot (Bersaglio 2D):</strong> Mostra dove cadono le registrazioni rispetto al centro (media matematica).</li>
-                        <li><strong class="text-slate-800 dark:text-slate-200">Istogramma Radiale (Gaussiana):</strong> Mostra la distribuzione dell'errore. Un picco alto vicino allo zero indica altissima precisione.</li>
+                        <li><strong class="text-slate-800 dark:text-slate-200">Grafico a dispersione:</strong> Mostra le posizioni rispetto alla media dei campioni, lungo gli assi est–ovest e nord–sud.</li>
+                        <li><strong class="text-slate-800 dark:text-slate-200">Istogramma radiale:</strong> Conta i campioni per distanza dal centro. Più campioni vicino allo zero indicano una dispersione minore.</li>
                     </ul>
                 </div>
                 <div>
                     <h4 class="font-bold text-blue-500 mb-2">Le Metriche Statistiche</h4>
                     <ul class="list-disc pl-5 space-y-2">
-                        <li><strong class="text-green-500">CEP (50%):</strong> Il raggio che contiene esattamente metà delle misurazioni.</li>
-                        <li><strong class="text-red-500">2DRMS (95%):</strong> Il raggio che contiene quasi tutte le misurazioni, indicando l'errore massimo operativo.</li>
+                        <li><strong class="text-green-500">CEP (50%):</strong> Il raggio mediano delle distanze dal centro.</li>
+                        <li><strong class="text-red-500">2DRMS:</strong> Due volte la distanza quadratica media dal centro. Riassume la dispersione ed è sensibile ai campioni lontani.</li>
                     </ul>
                 </div>
             </div>
@@ -181,7 +180,7 @@
             currentScale = parseFloat(document.getElementById('scale-selector').value);
             currentUnit = document.getElementById('unit-selector').value;
             updateCharts(roverDataArray, 'rover');
-            updateCharts(baseDataArray, 'base');
+            if (!shared) updateCharts(baseDataArray, 'base');
         }
 
         function toggleAnalysis() {
@@ -450,11 +449,19 @@
             Plotly.react(histId, data.length ? [histTrace] : [], getHistLayout(range), {displayModeBar: false});
         }
 
+        if (shared) {
+            const layout = document.getElementById('scatter-layout');
+            const guide = document.getElementById('scatter-guide');
+            document.getElementById('base-panel').replaceWith(guide);
+            layout.classList.remove('md:grid-cols-2');
+            layout.classList.add('lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]', 'items-start');
+            guide.classList.remove('mt-4');
+            document.getElementById('scatter-guide-body').classList.remove('md:grid-cols-2');
+        }
         changeScale();
         if (shared) {
             historyButton.hidden = false;
             document.getElementById('scatter-source').textContent = 'Rover tramite HP';
-            baseStatus.textContent = 'L’Hub riceve la posizione di riferimento della Base, che non è una serie di campioni GNSS.';
             pollHub();
         } else {
             connectWebSocket();
