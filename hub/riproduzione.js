@@ -42,6 +42,9 @@
   let approachLayer = null;
   let controlSocket = null;
   let controlState = 'idle';
+  const roverLinkDelayMs = 2000;
+  let roverLinkTimer = null;
+  let roverLinkWarned = false;
   let runRequested = false;
   let measurementTimer = null;
   let calibrationTimer = null;
@@ -252,6 +255,28 @@
     sendControl('stop');
   }
 
+  function cancelRoverLinkWarning() {
+    clearTimeout(roverLinkTimer);
+    roverLinkTimer = null;
+  }
+
+  function acknowledgeRoverTraffic() {
+    cancelRoverLinkWarning();
+    roverLinkWarned = false;
+  }
+
+  function warnIfRoverSilent(detail) {
+    if (roverLinkTimer !== null || roverLinkWarned) return;
+    roverLinkTimer = setTimeout(() => {
+      roverLinkTimer = null;
+      roverLinkWarned = true;
+      markCheck('check-link', false, 'Supervisione senza risposta');
+      show('rover-disconnect-detail', detail);
+      const dialog = $('rover-disconnect-dialog');
+      if (!dialog.open) dialog.showModal();
+    }, roverLinkDelayMs);
+  }
+
   function connectControl() {
     return new Promise((resolve, reject) => {
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
@@ -262,6 +287,7 @@
       socket.onopen = () => {
         clearTimeout(timeout);
         if (socket.protocol === replayProtocol) {
+          acknowledgeRoverTraffic();
           markCheck('check-link', true, 'Collegato via Tailscale');
           resolve();
         }
@@ -278,6 +304,9 @@
         headingMeasurement = null;
         calibratedOnRover = runRequested = false;
         markCheck('check-link', false, incompatible ? 'Software Rover da aggiornare' : 'WebSocket chiuso');
+        if (!incompatible) {
+          warnIfRoverSilent('La pagina non comunica con il Rover da almeno 2 secondi. Controlla Tailscale e riconnettiti prima di riprendere.');
+        }
         markCheck('orientation-check', false, 'Misura da ripetere dopo la riconnessione');
         markCheck('position-check', null, 'Da rivalidare');
         setControlState('idle', 'Collegamento interrotto. Ripeti la misura per riabilitare l’avvio.');
@@ -288,7 +317,11 @@
       socket.onmessage = event => {
         const data = JSON.parse(event.data);
         if (data.type !== 'replay_control') return;
+        acknowledgeRoverTraffic();
         if (data.state === 'presence') {
+          if (['ready', 'running'].includes(controlState)) {
+            warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
+          }
           if (runRequested && document.hasFocus() && !document.hidden
               && ['ready', 'running'].includes(controlState)) {
             sendControl('hold', {challenge: data.challenge});
@@ -326,6 +359,10 @@
           } else if (data.state === 'stopped') {
             markCheck('position-check', null, 'Da rivalidare prima di ripartire');
             show('reason', data.detail);
+            if (['Comando di presenza operatore scaduto', 'Collegamento di supervisione senza risposta',
+                 'Connessione con l’operatore interrotta'].includes(data.detail)) {
+              warnIfRoverSilent('Il Rover ha segnalato la perdita della supervisione. Verifica il collegamento e valida di nuovo a Rover fermo.');
+            }
           }
           if (['connecting', 'measuring', 'settling'].includes(controlState)) {
             clearTimeout(measurementTimer);
@@ -345,8 +382,10 @@
             renderGuidance(validation.guidance);
           }
           setControlState('ready', data.detail);
+          warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
         } else if (data.state === 'running' && controlState === 'ready' && runRequested) {
           setControlState('running', data.detail);
+          warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
         }
       };
     });
