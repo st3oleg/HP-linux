@@ -48,15 +48,17 @@ Quando modifichi `vigneto.html` o `vineyard.js` sul Rover, aggiorna anche le cop
 
 ## Riproduzione
 
-Dalla Mappa Live, **Riproduzione** apre la pagina dell'HP. Le tracce provengono dallo stesso archivio di **Registrazioni**. Puoi importare altri file JSON fino a 5 MB. Per copiare registrazioni già salvate a bordo, usa **Sincronizza nuove missioni** in Registrazioni. Puoi disegnare, importare o scegliere un geofence e salvare un nuovo perimetro nell'archivio condiviso dell'HP. L'anteprima e il download restano disponibili a Rover spento.
+Dalla Mappa Live, **Riproduzione** apre la pagina dell'HP. Le tracce provengono dallo stesso archivio di **Registrazioni**. Puoi importare altri file JSON fino a 5 MB. Per copiare registrazioni già salvate a bordo, usa **Sincronizza nuove missioni** in Registrazioni. Puoi disegnare, importare o scegliere un geofence e salvare un nuovo perimetro nell'archivio condiviso dell'HP. La vista della traccia archiviata e il download restano disponibili a Rover spento.
 
-**Valida con la posizione attuale del Rover** verifica la traccia e il geofence a bordo e restituisce un'anteprima basata sulla posa corrente. La verifica non carica un percorso di guida e non comanda gli attuatori.
+Scegli `GeofenceTOTALEprove` in **Riproduzione** per evidenziarlo in arancione anche in Mappa Live, nello stesso browser. La selezione resta dopo un ricaricamento e si cancella deselezionando il geofence. Il catalogo web conserva `MappaComandoGiusta_1795443596.json`. Le registrazioni spostate nello storico privato restano nel volume `mapdata` e si consultano da terminale.
+
+Nel blocco **Calibra orientamento**, premi **Misura orientamento GNSS** e guida il Rover in avanti in rettilineo per dieci secondi. Poi scegli la tolleranza d'ingresso, predefinita a 3 m, e premi **Valida con la posizione attuale del Rover**. Il validatore a bordo controlla il raccordo rettilineo con una tolleranza di allineamento di 45°. La retta valida compare tratteggiata sulla mappa. Il comando esegue un'anteprima e la guida resta sotto controllo manuale.
 
 Per le nuove acquisizioni da Autopilota, il Rover usa le credenziali già configurate per registrare le missioni sull'HP. Se manca una conferma entro 15 secondi, salva la missione nella sua cartella locale e mostra un avviso nella plancia. Il pulsante **Sincronizza nuove missioni** resta disponibile per recuperare questi file. Con `overlayroot`, imposta `ROVER_MISSIONS_DIR` su un percorso scrivibile persistente se vuoi che i salvataggi di emergenza sopravvivano al riavvio.
 
 Per spostare le missioni storiche, usa lo strumento `python3 -m tools.migrate_missions` sul Rover con le credenziali dell'Hub esportate e la registrazione ferma. Verifica prima le copie sull'HP. Ripeti con `--move` per togliere dal catalogo attivo solo le missioni verificate e conservarne una copia di ripristino nella cartella sorella `missions-migrate-backup`. Perché lo spostamento resista al riavvio, eseguilo sul filesystem persistente.
 
-Aggiorna il Rover prima di provare entrambi i servizi. Il software Rover espone `/api/map/telemetry` per la Mappa HP. Quando modifichi `riproduzione.html` o `riproduzione.js`, mantieni allineate le copie nei due repository.
+Per usare il raccordo aggiorna sia l'HP (commit `6767e2e` o successivo) sia il Rover (commit `661167d` o successivo). Il software Rover espone `/api/map/telemetry` per la Mappa HP. Quando modifichi `riproduzione.html` o `riproduzione.js`, mantieni allineate le copie nei due repository.
 
 ## Sviluppi futuri
 
