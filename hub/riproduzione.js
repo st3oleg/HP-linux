@@ -1,10 +1,12 @@
-/* Historical Rover/PC trace browser and read-only replay preview. */
+/* Historical traces, replay preview and supervised HP control. */
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
   const R = 6371000;
   const config = window.TERMINATOR_CONFIG || {};
   const shared = config.sharedMap === true;
+  const replayProtocol = 'terminator-replay-v1';
+  const canControl = shared && config.roverHttpsOrigin && location.origin === config.hubWebOrigin;
   const archiveUrl = '/api/v1/recordings';
   const perimeterUrl = '/api/v1/map/perimeters';
   const replayGeofenceKey = 'terminator_hp_replay_geofence';
@@ -32,6 +34,11 @@
   let hasLoaded = false;
   let headingMeasurement = null;
   let approachLayer = null;
+  let controlSocket = null;
+  let controlState = 'idle';
+  let holding = false;
+  let measurementTimer = null;
+  let calibratedOnRover = false;
 
   function stored(key) { try { return localStorage.getItem(key); } catch { return null; } }
   function store(key, value) { try { localStorage.setItem(key, value); } catch { /* file:// may have opaque storage */ } }
@@ -162,11 +169,114 @@
   }
 
   function clearApproachPreview() {
+    if (['preparing', 'ready', 'running'].includes(controlState)) {
+      stopReplay('Configurazione cambiata. Valida di nuovo.');
+    }
     if (approachLayer) {
       approachLayer.remove();
       approachLayer = null;
     }
     show('approach-status', null);
+  }
+
+  function setControlState(state, detail) {
+    controlState = state;
+    $('replay-start').disabled = !['ready', 'running'].includes(state);
+    $('replay-stop').disabled = !['preparing', 'ready', 'running', 'stopping'].includes(state);
+    $('measure-heading').disabled = ['connecting', 'measuring'].includes(state);
+    show('replay-drive-status', detail);
+    show('replay-actuation', state === 'running' ? 'Riproduzione in corso'
+      : state === 'stopping' ? 'Arresto richiesto' : 'Trazione automatica ferma');
+    if (['ready', 'running'].includes(state)) show('reason', null);
+  }
+
+  function sendControl(type, data = {}) {
+    if (controlSocket?.readyState !== WebSocket.OPEN) return false;
+    controlSocket.send(JSON.stringify({type, ...data}));
+    return true;
+  }
+
+  function stopReplay(detail = 'Arresto richiesto al Rover') {
+    holding = false;
+    if (!['preparing', 'ready', 'running'].includes(controlState)) return;
+    setControlState('stopping', detail);
+    sendControl('stop');
+  }
+
+  function connectControl() {
+    return new Promise((resolve, reject) => {
+      const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
+      const socket = new WebSocket(url, replayProtocol);
+      controlSocket = socket;
+      const timeout = setTimeout(() => socket.close(), 4000);
+      socket.onopen = () => {
+        clearTimeout(timeout);
+        if (socket.protocol === replayProtocol) resolve();
+        else socket.close();
+      };
+      socket.onclose = () => {
+        clearTimeout(timeout);
+        clearTimeout(measurementTimer);
+        controlSocket = null;
+        calibratedOnRover = holding = false;
+        setControlState('idle', 'Collegamento interrotto. Ripeti la misura per riabilitare l’avvio.');
+        show('replay-actuation', 'Collegamento interrotto');
+        reject(new Error('Controllo riproduzione non raggiungibile sul Rover.'));
+      };
+      socket.onmessage = event => {
+        const data = JSON.parse(event.data);
+        if (data.type !== 'replay_control') return;
+        if (data.state === 'presence') {
+          if (holding && document.hasFocus() && !document.hidden
+              && ['ready', 'running'].includes(controlState)) {
+            sendControl('hold', {challenge: data.challenge});
+          }
+        } else if (data.state === 'measuring' && controlState === 'connecting') {
+          setControlState('measuring', data.detail);
+          show('heading-measurement-status', 'Misura in corso per 10 s. Guida in avanti in rettilineo.');
+          measurementTimer = setTimeout(() => {
+            sendControl('measure_finish');
+            show('heading-measurement-status', 'Misura terminata. Ferma il Rover.');
+          }, 10000);
+        } else if (data.state === 'measured' && controlState === 'measuring') {
+          headingMeasurement = data.calibration;
+          calibratedOnRover = true;
+          show('heading-measurement-status', `Orientamento acquisito a bordo · ${headingMeasurement.heading_deg.toFixed(1)}° da nord. Ferma il Rover.`);
+          setControlState('idle', 'Valida con la posizione attuale del Rover.');
+        } else if (data.state === 'blocked' || data.state === 'stopped') {
+          if (data.state === 'blocked' && controlState === 'preparing') show('reason', data.detail);
+          if (['connecting', 'measuring'].includes(controlState)) {
+            clearTimeout(measurementTimer);
+            show('heading-measurement-status', data.detail);
+          }
+          holding = false;
+          setControlState('idle', data.detail);
+        } else if ((data.state === 'ready' && controlState === 'preparing')
+                   || (data.state === 'running' && controlState === 'ready' && holding)) {
+          setControlState(data.state, data.detail);
+        }
+      };
+    });
+  }
+
+  async function measureForReplay() {
+    if (['connecting', 'measuring', 'stopping'].includes(controlState)) return;
+    if (['preparing', 'ready', 'running'].includes(controlState)) {
+      stopReplay('Arresto richiesto. Attendi prima di ripetere la misura.');
+      return;
+    }
+    headingMeasurement = null;
+    calibratedOnRover = false;
+    clearApproachPreview();
+    setControlState('connecting', 'Connessione al controllo del Rover…');
+    show('heading-measurement-status', 'Connessione al Rover…');
+    try {
+      if (controlSocket?.readyState !== WebSocket.OPEN) await connectControl();
+      if (!sendControl('measure')) throw new Error('Collegamento con il Rover interrotto.');
+    } catch (error) {
+      setControlState('idle', error.message);
+      await measureHeading();
+    }
   }
 
   async function measureHeading() {
@@ -315,6 +425,7 @@
   }
 
   function clearTrace() {
+    clearApproachPreview();
     selectedTrace = null;
     selectedSource = null;
     $('trace-line').setAttribute('points', '');
@@ -742,6 +853,10 @@
       const previousFence = fence;
       const calibration = headingMeasurement;
       const entryRadius = Number($('entry-radius').value);
+      if (['preparing', 'ready', 'running', 'stopping'].includes(controlState)) {
+        stopReplay('Arresto richiesto. Attendi prima di ripetere la validazione.');
+        return;
+      }
       clearApproachPreview();
       validating = true;
       $('load').disabled = true;
@@ -779,6 +894,12 @@
           show('curvature', preview.curvature_1pm == null ? '—' : `${preview.curvature_1pm} 1/m`);
           show('target', preview.target ? `${preview.target.x_east_m} m est, ${preview.target.y_north_m} m nord` : '—');
         }
+        if (data.ok && calibration && calibratedOnRover && document.hasFocus() && !document.hidden
+            && sendControl('prepare', {
+              mission: previousTrace.mission, geofence: previousFence, entry_radius_m: entryRadius,
+            })) {
+          setControlState('preparing', 'Verifica di profilo, orientamento e geofence a bordo…');
+        }
       } catch (error) {
         show('message', 'Validazione non riuscita. Verifica che il Rover sia acceso e raggiungibile.');
       } finally {
@@ -814,12 +935,44 @@
   if (shared) {
     $('saved-fences').onchange = openSharedFence;
     $('replay-heading-calibration').hidden = false;
-    $('measure-heading').onclick = measureHeading;
+    $('measure-heading').onclick = canControl ? measureForReplay : measureHeading;
     $('entry-radius').onchange = clearApproachPreview;
     $('approach-label').hidden = $('approach-status').hidden = false;
     for (const id of ['replay-rover-connect', 'save-pc-fence', 'unload']) $(id).hidden = true;
     $('replay-archive').hidden = false;
-    show('replay-mode', 'Consulta le tracce e prepara i geofence sull’HP. La validazione usa la posizione attuale del Rover e lascia la guida sotto controllo manuale.');
+    show('replay-mode', 'Scegli una traccia e prepara il geofence. La validazione usa la posizione attuale del Rover.');
+    $('replay-drive').hidden = false;
+    if (canControl) {
+      const start = $('replay-start');
+      start.onpointerdown = event => {
+        if (event.button !== 0 || !event.isPrimary || controlState !== 'ready') return;
+        start.focus();
+        start.setPointerCapture(event.pointerId);
+        holding = true;
+      };
+      function release() { if (holding) stopReplay(); }
+      start.onpointerup = start.onpointercancel = start.onlostpointercapture = release;
+      start.onkeydown = event => {
+        if (event.code !== 'Space') return;
+        event.preventDefault();
+        if (!event.repeat && controlState === 'ready') holding = true;
+      };
+      start.onkeyup = event => {
+        if (event.code === 'Space') {
+          event.preventDefault();
+          release();
+        }
+      };
+      start.onblur = release;
+      $('replay-stop').onclick = () => stopReplay();
+      window.addEventListener('keydown', event => { if (event.code === 'Escape') stopReplay(); });
+      window.addEventListener('blur', release);
+      window.addEventListener('pagehide', () => { holding = false; controlSocket?.close(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+    } else {
+      show('replay-drive-status', 'Controllo Rover via Tailscale indisponibile su questo indirizzo.');
+      show('replay-actuation', 'Solo anteprima');
+    }
     show('replay-import-label', 'Importa tracce JSON nell’archivio HP');
     show('replay-import-note', 'I file selezionati vengono salvati su HP e rimangono disponibili dopo aver chiuso la pagina.');
     show('refresh', 'Aggiorna archivio HP');
@@ -831,6 +984,7 @@
     loadSharedMissions();
     loadSharedFences({ openSelected: true });
   } else {
+    show('replay-actuation', 'Solo anteprima');
     readSelectedFence();
     connect();
   }

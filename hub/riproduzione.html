@@ -18,6 +18,7 @@
     select,input{background:#091523;color:#eef;border:1px solid #496078;max-width:100%}
     button{background:#2563eb;color:white;border:0;cursor:pointer;margin:12px 8px 0 0}
     button.secondary{background:#34465e}button:disabled{opacity:.5;cursor:not-allowed}
+    #replay-start{touch-action:none;user-select:none}#replay-stop{background:#b91c1c}
     .badge{display:inline-block;border-radius:6px;padding:4px 9px;background:#374151}
     .error{color:#fda4af}.ok{color:#86efac}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
     dt{color:#a4b2c6}dd{margin:0;overflow-wrap:anywhere}
@@ -30,7 +31,7 @@
   <script src="runtime-config.js"></script>
 </head>
 <body>
-  <nav><a href="index.html">Mappa Live</a><a id="replay-teleop" href="autopilota.html">Autopilota</a><a id="replay-archive" href="registrazioni.html" hidden>Registrazioni</a><a href="vigneto.html">Vigneto</a></nav>
+  <nav><a href="index.html">Mappa Live</a><a id="replay-teleop" href="autopilota.html" target="_blank" rel="noopener">Autopilota</a><a id="replay-archive" href="registrazioni.html" hidden>Registrazioni</a><a href="vigneto.html">Vigneto</a></nav>
   <h1>Riproduzione traccia</h1>
   <p id="replay-mode" class="muted">Preparazione e anteprima live. Questa pagina non avvia il movimento: i motori restano sotto il controllo manuale.</p>
   <section class="panel">
@@ -108,7 +109,7 @@
   </section>
   <section id="replay-heading-calibration" class="panel" hidden>
     <h2>Calibra orientamento</h2>
-    <p>Avvia la misura, poi guida il Rover in avanti in linea retta per 10 secondi.</p>
+    <p>Apri Autopilota in un’altra scheda. Avvia la misura qui, poi guida il Rover in avanti in linea retta per 10 secondi.</p>
     <button id="measure-heading" type="button">Misura orientamento GNSS</button>
     <p id="heading-measurement-status" role="status">In attesa.</p>
     <label for="entry-radius">Tolleranza di ingresso nella traccia</label>
@@ -118,6 +119,13 @@
       <option value="0.5">50 cm</option>
       <option value="3" selected>3 m</option>
     </select>
+  </section>
+  <section id="replay-drive" class="panel" hidden>
+    <h2>Riproduzione supervisionata</h2>
+    <p>Usa un’area libera, con apparato di taglio scollegato e arresto fisico a portata di mano. Tieni premuto Avvia per muovere il Rover. Rilascia per fermarlo.</p>
+    <button id="replay-start" type="button" disabled>Avvia riproduzione</button>
+    <button id="replay-stop" type="button" disabled>STOP</button>
+    <p id="replay-drive-status" role="status">Misura l’orientamento e valida con la posizione attuale del Rover.</p>
   </section>
   <section id="replay-live-status" class="panel" aria-live="polite">
     <h2>Stato</h2>
@@ -132,7 +140,7 @@
       <dt>Distanza dalla meta</dt><dd id="goal">—</dd>
       <dt>Curvatura richiesta</dt><dd id="curvature">—</dd>
       <dt>Bersaglio locale</dt><dd id="target">—</dd>
-      <dt>Attuazione</dt><dd>Disabilitata nella pagina di anteprima.</dd>
+      <dt>Attuazione</dt><dd id="replay-actuation">In attesa di validazione.</dd>
     </dl>
   </section>
   <script src="riproduzione.js"></script>
