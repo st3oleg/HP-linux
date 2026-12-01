@@ -29,6 +29,16 @@ PostgreSQL conserva gli eventi nel volume Docker `pgdata`. Il volume `mapdata` c
 
 Per importare vecchi perimetri dal browser, apri la copia precedente con `?locale=1` sullo stesso indirizzo e nello stesso browser in cui erano salvati. Usa **Esporta**, poi **Importa su HP** dalla Mappa Live condivisa. L'importazione salta le geometrie identiche. L'index di riserva sul Rover resta disponibile con `?locale=1`.
 
+## Come leggere Analisi Scatter
+
+Sull'HP la pagina mostra i grafici del Rover. Il riquadro **Come leggere questa diagnostica** compare a destra su schermi larghi e sotto su schermi piccoli. La Base fornisce la posizione di riferimento, quindi sull'HP non compare un grafico Base. La copia diretta sul Rover può ancora mostrare il pannello Base se riceve campioni GNSS con timestamp.
+
+- Il **grafico a dispersione** mostra i campioni rispetto alla loro posizione media, lungo gli assi est–ovest e nord–sud.
+- L'**istogramma radiale** conta i campioni in base alla distanza dal centro. La larghezza di ogni bin è il raggio selezionato diviso 30. Con un raggio di 15 cm, ogni bin misura 5 mm.
+- Il **CEP (50%)** è il raggio mediano delle distanze dal centro. Il **2DRMS** è due volte la radice della media delle distanze al quadrato. È sensibile ai campioni lontani e non corrisponde necessariamente al raggio che contiene il 95% della serie.
+
+Queste metriche descrivono la dispersione rispetto alla media dei campioni. Per valutare l'accuratezza assoluta serve una posizione di riferimento nota. Le coordinate del Rover sono arrotondate a sette decimali, pari a circa 11 mm nord–sud e 8 mm est–ovest alla latitudine del vigneto. La larghezza dei bin è una scelta grafica e non indica la minima distanza rilevabile.
+
 ## Aggiornamento e collaudo
 
 I due repository usano `main` dopo il fast-forward da `hp-unico-server-web`. Esegui i push dal PC. Sul Rover e sull'HP usa il pull.

@@ -8,13 +8,29 @@ Per acquisire dati reali, segui la [guida per collegare la Base RTK](docs/colleg
 
 L'hub può [registrare un Rover e avviarne il servizio su richiesta](docs/registrare-rover.md#avvio-su-richiesta). Il pulsante **Apri la pagina del Rover** verifica `/healthz` sul Rover e apre Autopilota sull’HP quando Tailscale Serve è configurato.
 
-Per aggiornare un'installazione esistente, esegui questi comandi dalla radice del repository sull'HP.
+## Aggiornare l'Hub
+
+Puoi aggiornare l'Hub dal terminale dell'HP oppure dal Lenovo via SSH. Per collegarti dal Lenovo, entrambi i PC devono essere connessi alla stessa rete Tailscale e sull'HP deve essere attivo il servizio SSH. Apri PowerShell sul Lenovo ed esegui:
+
+```powershell
+ssh stefano@100.125.71.48
+```
+
+Se l'indirizzo cambia, recupera quello attuale sull'HP con `tailscale ip -4`. Quando compare il prompt di Ubuntu, i comandi vengono eseguiti sull'HP.
+
+Nel terminale dell'HP o nella sessione SSH, controlla il ramo e le modifiche locali:
 
 ```bash
-git switch main
-git pull --ff-only origin main
-bash hub/start-hub.sh
+cd "$HOME/HP-linux" && git status --short --branch
 ```
+
+Se hai modifiche locali, controllale prima di aggiornare. Quando sei pronto, scarica gli aggiornamenti di `main` già pubblicati su `origin` e ricostruisci l'Hub:
+
+```bash
+cd "$HOME/HP-linux" && git switch main && git pull --ff-only origin main && bash hub/start-hub.sh
+```
+
+La sequenza si ferma al primo errore. Lo script può chiedere la password di Ubuntu per `sudo` e controlla che l'Hub risponda su `/healthz`. Per chiudere la sessione SSH quando hai finito, usa `exit`.
 
 Per creare l'icona **Avvia Hub Terminator** sul Desktop di Ubuntu, esegui una volta `bash hub/start-hub.sh --install-desktop` e abilita **Consenti avvio** dal menu dell'icona, se richiesto. L'icona usa la configurazione locale, mostra l'esito nel terminale e apre la dashboard in Firefox quando l'hub risponde.
 
@@ -36,7 +52,7 @@ Le copie `hub/index.html` e `hub/impostazioni_widgets.html` permettono di instal
 
 Dalla Mappa Live, apri **Analisi Scatter**. **Avvia** raccoglie direttamente dal Rover un campione valido per secondo GNSS, fino a 1 Hz. Il Rover tiene in memoria gli ultimi 900 campioni. L'HP recupera i campioni arretrati dopo ritardi temporanei finché sono in memoria. **Ultimi 15 minuti** usa i campioni archiviati in PostgreSQL, ricevuti normalmente ogni 10 secondi e disponibili anche a Rover spento. Interpreta la dispersione solo quando il Rover era fermo.
 
-Il collettore Base invia la posizione di riferimento. Per il grafico Base serve una serie di misure GNSS con timestamp di fix. La pagina servita direttamente dal Rover mantiene il WebSocket locale. Aggiorna anche `hub/scatter_analysis.html` quando cambi la copia `static/scatter_analysis.html` nel Rover.
+Sull'HP trovi la legenda a fianco dei grafici del Rover, oppure sotto su schermi piccoli. Il collettore Base invia solo la posizione di riferimento. Per le metriche e la larghezza dei bin consulta [Come leggere Analisi Scatter](docs/hub-dispositivi.md#come-leggere-analisi-scatter). La pagina servita direttamente dal Rover mantiene il WebSocket locale. Aggiorna anche `hub/scatter_analysis.html` quando cambi la copia `static/scatter_analysis.html` nel Rover.
 
 ## Vigneto e Registrazioni
 
@@ -48,17 +64,19 @@ Quando modifichi `vigneto.html` o `vineyard.js` sul Rover, aggiorna anche le cop
 
 ## Riproduzione
 
+Per correggere una traccia selezionala e usa **Modifica traccia** sulla mappa. Con **Partenza** o **Arrivo**, **Ritaglia** rimuove la coda fino al punto cliccato e **Linea** aggiunge un segmento fino al punto scelto. Con **Entrambe le estremità**, **Ritaglia** conserva il giro tra i due passaggi all'incrocio e **Linea** collega l'arrivo alla partenza. **Indietro** e **Avanti** scorrono le modifiche della bozza. **Salva copia** archivia la versione modificata con un nuovo nome. Per validare una traccia con punti aggiunti, aggiorna anche il software del Rover.
+
 Dalla Mappa Live, **Riproduzione** apre la pagina dell'HP. Le tracce provengono dallo stesso archivio di **Registrazioni**. Puoi importare altri file JSON fino a 5 MB. Per copiare registrazioni già salvate a bordo, usa **Sincronizza nuove missioni** in Registrazioni. Puoi disegnare, importare o scegliere un geofence e salvare un nuovo perimetro nell'archivio condiviso dell'HP. La vista della traccia archiviata e il download restano disponibili a Rover spento.
 
 Scegli `GeofenceTOTALEprove` in **Riproduzione** per evidenziarlo in arancione anche in Mappa Live, nello stesso browser. La selezione resta dopo un ricaricamento e si cancella deselezionando il geofence. Il catalogo web conserva `MappaComandoGiusta_1795443596.json`. Le registrazioni spostate nello storico privato restano nel volume `mapdata` e si consultano da terminale.
 
-Nel blocco **Calibra orientamento**, premi **Misura orientamento GNSS** e guida il Rover in avanti in rettilineo per dieci secondi. Poi scegli la tolleranza d'ingresso, predefinita a 3 m, e premi **Valida con la posizione attuale del Rover**. Il validatore a bordo controlla il raccordo rettilineo con una tolleranza di allineamento di 45°. La retta valida compare tratteggiata sulla mappa. Il comando esegue un'anteprima e la guida resta sotto controllo manuale.
+Nel blocco **Calibra orientamento**, premi **Misura orientamento GNSS** e guida il Rover in avanti in rettilineo per dieci secondi. Fermalo quando richiesto e aspetta la spunta verde a fianco del pulsante. Premi **Valida con la posizione attuale del Rover**. La tolleranza d'ingresso è di 5 m. Quando lo stato indica **Pronto**, premi **Avvia riproduzione** una volta e tieni la pagina in primo piano. Premi **STOP** o **Esc** per terminare. Usa un'area libera, con apparato di taglio scollegato e arresto fisico accessibile.
 
 Per le nuove acquisizioni da Autopilota, il Rover usa le credenziali già configurate per registrare le missioni sull'HP. Se manca una conferma entro 15 secondi, salva la missione nella sua cartella locale e mostra un avviso nella plancia. Il pulsante **Sincronizza nuove missioni** resta disponibile per recuperare questi file. Con `overlayroot`, imposta `ROVER_MISSIONS_DIR` su un percorso scrivibile persistente se vuoi che i salvataggi di emergenza sopravvivano al riavvio.
 
 Per spostare le missioni storiche, usa lo strumento `python3 -m tools.migrate_missions` sul Rover con le credenziali dell'Hub esportate e la registrazione ferma. Verifica prima le copie sull'HP. Ripeti con `--move` per togliere dal catalogo attivo solo le missioni verificate e conservarne una copia di ripristino nella cartella sorella `missions-migrate-backup`. Perché lo spostamento resista al riavvio, eseguilo sul filesystem persistente.
 
-Per usare il raccordo aggiorna sia l'HP (commit `6767e2e` o successivo) sia il Rover (commit `661167d` o successivo). Il software Rover espone `/api/map/telemetry` per la Mappa HP. Quando modifichi `riproduzione.html` o `riproduzione.js`, mantieni allineate le copie nei due repository.
+Per usare l'avvio supervisionato dalla pagina, aggiorna sia l'HP sia il Rover. Il Rover espone `/api/map/telemetry` per la Mappa HP. La pagina locale servita dal Rover permette consultazione e anteprima.
 
 ## Sviluppi futuri
 

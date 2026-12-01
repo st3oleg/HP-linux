@@ -18,15 +18,13 @@
     select,input{background:#091523;color:#eef;border:1px solid #496078;max-width:100%}
     button{background:#2563eb;color:white;border:0;cursor:pointer;margin:12px 8px 0 0}
     button.secondary{background:#34465e}button:disabled{opacity:.5;cursor:not-allowed}
-    #replay-start{touch-action:none;user-select:none}#replay-stop{background:#b91c1c}
+    #replay-stop{background:#b91c1c}
     .badge{display:inline-block;border-radius:6px;padding:4px 9px;background:#374151}
     .error{color:#fda4af}.ok{color:#86efac}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
     dt{color:#a4b2c6}dd{margin:0;overflow-wrap:anywhere}
-    #history{width:100%;min-height:190px}#trace-svg{display:block;width:100%;height:auto;background:#07111d;border:1px solid #30435c;border-radius:8px}
+    #history{width:100%;min-height:190px}#trace-title:empty{display:none}
     #geo-map{height:420px;border:1px solid #30435c;border-radius:8px;margin:12px 0}
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.grid>*{min-width:0}
-    .table-wrap{max-height:320px;overflow:auto}table{border-collapse:collapse;width:100%;font-size:.85rem}th,td{padding:6px 9px;border-bottom:1px solid #30435c;text-align:left;white-space:nowrap}
-    pre{max-height:420px;overflow:auto;background:#07111d;padding:12px;border-radius:8px;font-size:.75rem}
   </style>
   <script src="runtime-config.js"></script>
 </head>
@@ -52,33 +50,29 @@
     <select id="history" size="8"><option value="">Collega il Rover o scegli file dal PC.</option></select>
     <button id="refresh" class="secondary" type="button">Aggiorna storico Rover</button>
     <p id="history-status" class="muted">In attesa delle registrazioni.</p>
-  </section>
-  <section class="panel">
-    <h2>Traccia selezionata</h2>
-    <p id="trace-title" class="muted">Seleziona una registrazione per vederla.</p>
-    <p class="muted">Schema della traccia senza connessione a Internet:</p>
-    <svg id="trace-svg" viewBox="0 0 640 360" role="img" aria-label="Disegno della traccia GPS">
-      <polyline id="trace-line" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points=""></polyline>
-      <circle id="trace-start" r="5" fill="#22c55e" cx="-20" cy="-20"></circle>
-      <circle id="trace-end" r="5" fill="#f43f5e" cx="-20" cy="-20"></circle>
-    </svg>
-    <dl>
-      <dt>Origine</dt><dd id="trace-source">—</dd>
-      <dt>Data</dt><dd id="trace-date">—</dd>
-      <dt>Punti</dt><dd id="trace-count">—</dd>
-      <dt>Qualità GNSS</dt><dd id="trace-quality">—</dd>
-      <dt>Lunghezza</dt><dd id="trace-length">—</dd>
-      <dt>Campioni con comandi motore</dt><dd id="trace-motors">—</dd>
-    </dl>
-    <button id="download" class="secondary" type="button" disabled>Scarica copia JSON</button>
-    <p id="point-note" class="muted"></p>
-    <div class="table-wrap"><table><thead><tr><th>#</th><th>Ora</th><th>Lat</th><th>Lon</th><th>RTK</th><th>Motore SX</th><th>Motore DX</th></tr></thead><tbody id="points-body"></tbody></table></div>
-    <details id="raw-details"><summary>Leggi il JSON completo</summary><pre id="raw-json"></pre></details>
+    <p id="trace-title" class="muted" role="status"></p>
   </section>
   <section class="panel">
     <h2>2. Disegna o scegli il geofence</h2>
     <p id="fence-status" class="muted">Cerco l’area selezionata in <a href="index.html">Mappa Live</a>…</p>
     <p class="muted">Puoi disegnare qui un nuovo poligono, modificare quello mostrato oppure usare l’area selezionata in Mappa Live. Verde: partenza della traccia; rosso: arrivo.</p>
+    <fieldset id="trace-editor" hidden>
+      <legend>Modifica traccia</legend>
+      <label for="trace-endpoint">Parte da modificare</label>
+      <select id="trace-endpoint">
+        <option value="start">Partenza</option>
+        <option value="end" selected>Arrivo</option>
+        <option value="join">Entrambe le estremità</option>
+      </select>
+      <button id="trace-line-tool" type="button" class="secondary" aria-pressed="false">Linea</button>
+      <button id="trace-trim-tool" type="button" class="secondary" aria-pressed="false">Ritaglia</button>
+      <button id="trace-undo" type="button" class="secondary">Indietro</button>
+      <button id="trace-redo" type="button" class="secondary">Avanti</button>
+      <label for="trace-copy-name">Nome della nuova traccia</label>
+      <input id="trace-copy-name" type="text" maxlength="80">
+      <button id="trace-save" type="button">Salva copia</button>
+      <p id="trace-editor-status" role="status">Seleziona una traccia.</p>
+    </fieldset>
     <div id="geo-map"></div>
     <p id="map-status" class="muted">La mappa satellitare richiede Internet. Il file GeoJSON resta utilizzabile anche se la mappa non si carica.</p>
     <button id="fence-draw" type="button">Disegna poligono</button>
@@ -104,6 +98,7 @@
     <div id="replay-live-actions">
     <p class="muted">La traccia deve restare interamente all’interno del poligono, con almeno 0,75 m di margine per il suo centro. Questo margine è solo un parametro iniziale di verifica, non garantisce lo spazio per l’intero robot.</p>
     <button id="load" type="button" disabled>Valida la traccia selezionata e mostra anteprima live</button>
+    <span id="position-check" class="muted" role="status">○ Da validare</span>
     <button id="unload" class="secondary" type="button">Chiudi anteprima</button>
     </div>
   </section>
@@ -111,21 +106,25 @@
     <h2>Calibra orientamento</h2>
     <p>Apri Autopilota in un’altra scheda. Avvia la misura qui, poi guida il Rover in avanti in linea retta per 10 secondi.</p>
     <button id="measure-heading" type="button">Misura orientamento GNSS</button>
+    <span id="orientation-check" class="muted" role="status">○ Da misurare</span>
     <p id="heading-measurement-status" role="status">In attesa.</p>
-    <label for="entry-radius">Tolleranza di ingresso nella traccia</label>
-    <select id="entry-radius">
-      <option value="0.1">10 cm</option>
-      <option value="0.2">20 cm</option>
-      <option value="0.5">50 cm</option>
-      <option value="3" selected>3 m</option>
-    </select>
   </section>
   <section id="replay-drive" class="panel" hidden>
     <h2>Riproduzione supervisionata</h2>
-    <p>Usa un’area libera, con apparato di taglio scollegato e arresto fisico a portata di mano. Tieni premuto Avvia per muovere il Rover. Rilascia per fermarlo.</p>
+    <p>Usa un’area libera, con apparato di taglio scollegato e arresto fisico a portata di mano. Premi Avvia per partire e STOP per fermarti. Tieni questa scheda in primo piano.</p>
     <button id="replay-start" type="button" disabled>Avvia riproduzione</button>
     <button id="replay-stop" type="button" disabled>STOP</button>
     <p id="replay-drive-status" role="status">Misura l’orientamento e valida con la posizione attuale del Rover.</p>
+    <dl id="replay-checks" aria-label="Controlli di avvio">
+      <dt>Collegamento Rover</dt><dd id="check-link">○ In attesa</dd>
+      <dt>Traccia e margine</dt><dd id="check-mission">○ In attesa</dd>
+      <dt>Geofence a bordo</dt><dd id="check-fence">○ In attesa</dd>
+      <dt>Profilo motori</dt><dd id="check-profile">○ In attesa</dd>
+      <dt>GNSS RTK</dt><dd id="check-rtk">○ In attesa</dd>
+      <dt>Correzioni RTCM</dt><dd id="check-rtcm">○ In attesa</dd>
+      <dt>IMU</dt><dd id="check-imu">○ In attesa</dd>
+      <dt>Raccordo / ingresso</dt><dd id="check-alignment">○ In attesa</dd>
+    </dl>
   </section>
   <section id="replay-live-status" class="panel" aria-live="polite">
     <h2>Stato</h2>
@@ -137,12 +136,12 @@
       <dt id="approach-label" hidden>Raccordo</dt><dd id="approach-status" hidden>—</dd>
       <dt>Errore laterale</dt><dd id="cross">—</dd>
       <dt>Distanza dal confine</dt><dd id="clearance">—</dd>
-      <dt>Distanza dalla meta</dt><dd id="goal">—</dd>
+      <dt id="goal-label">Distanza dalla meta</dt><dd id="goal">—</dd>
       <dt>Curvatura richiesta</dt><dd id="curvature">—</dd>
       <dt>Bersaglio locale</dt><dd id="target">—</dd>
       <dt>Attuazione</dt><dd id="replay-actuation">In attesa di validazione.</dd>
     </dl>
   </section>
-  <script src="riproduzione.js"></script>
+  <script src="riproduzione.js?v=5"></script>
 </body>
 </html>

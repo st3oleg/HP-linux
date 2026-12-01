@@ -5,8 +5,9 @@
   const R = 6371000;
   const config = window.TERMINATOR_CONFIG || {};
   const shared = config.sharedMap === true;
-  const replayProtocol = 'terminator-replay-v1';
+  const replayProtocol = 'terminator-replay-v3';
   const canControl = shared && config.roverHttpsOrigin && location.origin === config.hubWebOrigin;
+  const entryRadius = 5;
   const archiveUrl = '/api/v1/recordings';
   const perimeterUrl = '/api/v1/map/perimeters';
   const replayGeofenceKey = 'terminator_hp_replay_geofence';
@@ -24,6 +25,11 @@
   let selectedSource = null;
   let geoMap = null;
   let geoRoute = null;
+  let editedPoints = null;
+  let editTool = null;
+  let savingTrace = false;
+  const undoTrace = [];
+  const redoTrace = [];
   let fenceLayers = null;
   let selectionRequest = 0;
   let fence = null;
@@ -36,9 +42,11 @@
   let approachLayer = null;
   let controlSocket = null;
   let controlState = 'idle';
-  let holding = false;
+  let runRequested = false;
   let measurementTimer = null;
+  let calibrationTimer = null;
   let calibratedOnRover = false;
+  const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'imu', 'alignment'];
 
   function stored(key) { try { return localStorage.getItem(key); } catch { return null; } }
   function store(key, value) { try { localStorage.setItem(key, value); } catch { /* file:// may have opaque storage */ } }
@@ -66,10 +74,16 @@
     return true;
   }
   function refreshReady() {
-    $('load').disabled = !(selectedTrace && fence && !validating && (shared || ws?.readyState === WebSocket.OPEN));
-    $('download').disabled = !selectedTrace;
+    $('load').disabled = !(selectedTrace && fence && !validating && (shared || ws?.readyState === WebSocket.OPEN))
+      || (shared && (undoTrace.length > 0 || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState)));
     $('save-pc-fence').disabled = !fence;
     $('save-rover-fence').disabled = !(fence && (shared || ws?.readyState === WebSocket.OPEN));
+    const editable = shared && geoMap && editedPoints?.length >= 2 && !validating && !savingTrace && controlState === 'idle';
+    for (const id of ['trace-endpoint', 'trace-line-tool', 'trace-trim-tool', 'trace-copy-name']) $(id).disabled = !editable;
+    $('trace-undo').disabled = !editable || !undoTrace.length;
+    $('trace-redo').disabled = !editable || !redoTrace.length;
+    $('trace-save').disabled = !editable || !undoTrace.length;
+    $('history').disabled = savingTrace;
   }
 
   function connect() {
@@ -177,17 +191,52 @@
       approachLayer = null;
     }
     show('approach-status', null);
+    markCheck('position-check', null, 'Da validare');
+    for (const name of validationChecks) markCheck('check-' + name, null, 'In attesa');
+  }
+
+  function markCheck(id, ok, detail) {
+    const element = $(id);
+    element.textContent = `${ok === true ? '✓' : ok === false ? '✗' : '○'} ${detail}`;
+    element.className = ok === true ? 'ok' : ok === false ? 'error' : 'muted';
+  }
+
+  function renderChecks(checks = {}) {
+    for (const name of validationChecks) {
+      if (checks[name]) markCheck('check-' + name, checks[name].ok, checks[name].detail);
+    }
+    if (checks.position) markCheck('position-check', checks.position.ok, checks.position.detail);
+    if (checks.orientation) markCheck('orientation-check', checks.orientation.ok, checks.orientation.detail);
+  }
+
+  function renderGuidance(preview) {
+    if (!preview) return;
+    show('heading', preview.heading_source);
+    show('cross', meters(preview.cross_track_error_m));
+    show('clearance', meters(preview.boundary_clearance_m));
+    show('goal-label', preview.remaining_route_m == null ? 'Distanza dalla meta' : 'Traccia rimanente');
+    show('goal', meters(preview.remaining_route_m ?? preview.goal_distance_m));
+    show('curvature', preview.curvature_1pm == null ? '—' : `${preview.curvature_1pm} 1/m`);
+    show('target', preview.target ? `${preview.target.x_east_m} m est, ${preview.target.y_north_m} m nord` : '—');
+  }
+
+  function drawApproach(segment, detail) {
+    show('approach-status', detail);
+    if (segment && geoMap) {
+      approachLayer = L.polyline(segment, { color: '#f59e0b', dashArray: '6 6' }).addTo(geoMap);
+    }
   }
 
   function setControlState(state, detail) {
     controlState = state;
-    $('replay-start').disabled = !['ready', 'running'].includes(state);
+    $('replay-start').disabled = state !== 'ready' || runRequested;
     $('replay-stop').disabled = !['preparing', 'ready', 'running', 'stopping'].includes(state);
-    $('measure-heading').disabled = ['connecting', 'measuring'].includes(state);
+    $('measure-heading').disabled = ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(state);
     show('replay-drive-status', detail);
     show('replay-actuation', state === 'running' ? 'Riproduzione in corso'
       : state === 'stopping' ? 'Arresto richiesto' : 'Trazione automatica ferma');
     if (['ready', 'running'].includes(state)) show('reason', null);
+    refreshReady();
   }
 
   function sendControl(type, data = {}) {
@@ -197,7 +246,7 @@
   }
 
   function stopReplay(detail = 'Arresto richiesto al Rover') {
-    holding = false;
+    runRequested = false;
     if (!['preparing', 'ready', 'running'].includes(controlState)) return;
     setControlState('stopping', detail);
     sendControl('stop');
@@ -207,66 +256,111 @@
     return new Promise((resolve, reject) => {
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
       const socket = new WebSocket(url, replayProtocol);
+      let incompatible = false;
       controlSocket = socket;
       const timeout = setTimeout(() => socket.close(), 4000);
       socket.onopen = () => {
         clearTimeout(timeout);
-        if (socket.protocol === replayProtocol) resolve();
-        else socket.close();
+        if (socket.protocol === replayProtocol) {
+          markCheck('check-link', true, 'Collegato via Tailscale');
+          resolve();
+        }
+        else {
+          incompatible = true;
+          socket.close();
+        }
       };
       socket.onclose = () => {
         clearTimeout(timeout);
         clearTimeout(measurementTimer);
+        clearTimeout(calibrationTimer);
         controlSocket = null;
-        calibratedOnRover = holding = false;
+        headingMeasurement = null;
+        calibratedOnRover = runRequested = false;
+        markCheck('check-link', false, incompatible ? 'Software Rover da aggiornare' : 'WebSocket chiuso');
+        markCheck('orientation-check', false, 'Misura da ripetere dopo la riconnessione');
+        markCheck('position-check', null, 'Da rivalidare');
         setControlState('idle', 'Collegamento interrotto. Ripeti la misura per riabilitare l’avvio.');
         show('replay-actuation', 'Collegamento interrotto');
-        reject(new Error('Controllo riproduzione non raggiungibile sul Rover.'));
+        reject(new Error(incompatible ? 'Aggiorna il software del Rover e riprova.'
+          : 'Controllo riproduzione non raggiungibile sul Rover.'));
       };
       socket.onmessage = event => {
         const data = JSON.parse(event.data);
         if (data.type !== 'replay_control') return;
         if (data.state === 'presence') {
-          if (holding && document.hasFocus() && !document.hidden
+          if (runRequested && document.hasFocus() && !document.hidden
               && ['ready', 'running'].includes(controlState)) {
             sendControl('hold', {challenge: data.challenge});
           }
         } else if (data.state === 'measuring' && controlState === 'connecting') {
           setControlState('measuring', data.detail);
+          markCheck('orientation-check', null, 'Misura in corso');
           show('heading-measurement-status', 'Misura in corso per 10 s. Guida in avanti in rettilineo.');
           measurementTimer = setTimeout(() => {
             sendControl('measure_finish');
             show('heading-measurement-status', 'Misura terminata. Ferma il Rover.');
           }, 10000);
-        } else if (data.state === 'measured' && controlState === 'measuring') {
+        } else if (data.state === 'settling' && controlState === 'measuring') {
+          setControlState('settling', data.detail);
+          markCheck('orientation-check', null, 'In attesa di due FIX a motori fermi');
+          show('heading-measurement-status', data.detail);
+        } else if (data.state === 'measured' && ['measuring', 'settling'].includes(controlState)) {
           headingMeasurement = data.calibration;
           calibratedOnRover = true;
-          show('heading-measurement-status', `Orientamento acquisito a bordo · ${headingMeasurement.heading_deg.toFixed(1)}° da nord. Ferma il Rover.`);
+          markCheck('orientation-check', true, 'Orientamento acquisito a Rover fermo');
+          show('heading-measurement-status', `Orientamento acquisito a bordo · ${headingMeasurement.heading_deg.toFixed(1)}° da nord.`);
+          clearTimeout(calibrationTimer);
+          calibrationTimer = setTimeout(() => {
+            calibratedOnRover = false;
+            markCheck('orientation-check', false, 'Calibrazione scaduta');
+            if (controlState === 'ready') stopReplay('Calibrazione scaduta. Ripeti la misura.');
+          }, 120000);
           setControlState('idle', 'Valida con la posizione attuale del Rover.');
         } else if (data.state === 'blocked' || data.state === 'stopped') {
-          if (data.state === 'blocked' && controlState === 'preparing') show('reason', data.detail);
-          if (['connecting', 'measuring'].includes(controlState)) {
+          renderChecks(data.checks);
+          if (data.checks?.orientation?.ok === false) calibratedOnRover = false;
+          if (controlState === 'preparing') {
+            show('message', 'Validazione a bordo bloccata.');
+            show('reason', data.detail);
+          } else if (data.state === 'stopped') {
+            markCheck('position-check', null, 'Da rivalidare prima di ripartire');
+            show('reason', data.detail);
+          }
+          if (['connecting', 'measuring', 'settling'].includes(controlState)) {
             clearTimeout(measurementTimer);
+            markCheck('orientation-check', false, 'Misura non completata');
             show('heading-measurement-status', data.detail);
           }
-          holding = false;
+          runRequested = false;
           setControlState('idle', data.detail);
-        } else if ((data.state === 'ready' && controlState === 'preparing')
-                   || (data.state === 'running' && controlState === 'ready' && holding)) {
-          setControlState(data.state, data.detail);
+        } else if (data.state === 'ready' && controlState === 'preparing') {
+          renderChecks(data.checks);
+          const validation = data.validation;
+          if (validation) {
+            show('message', `Validata a bordo · ${validation.points_count} punti · ${validation.length_m} m`);
+            const radius = meters(validation.entry_radius_m);
+            const note = ` · ingresso entro ${radius}`;
+            drawApproach(validation.approach, (validation.approach ? 'Raccordo rettilineo verificato' : 'Ingresso in traccia verificato') + note);
+            renderGuidance(validation.guidance);
+          }
+          setControlState('ready', data.detail);
+        } else if (data.state === 'running' && controlState === 'ready' && runRequested) {
+          setControlState('running', data.detail);
         }
       };
     });
   }
 
   async function measureForReplay() {
-    if (['connecting', 'measuring', 'stopping'].includes(controlState)) return;
+    if (['connecting', 'measuring', 'settling', 'stopping'].includes(controlState)) return;
     if (['preparing', 'ready', 'running'].includes(controlState)) {
       stopReplay('Arresto richiesto. Attendi prima di ripetere la misura.');
       return;
     }
     headingMeasurement = null;
     calibratedOnRover = false;
+    clearTimeout(calibrationTimer);
     clearApproachPreview();
     setControlState('connecting', 'Connessione al controllo del Rover…');
     show('heading-measurement-status', 'Connessione al Rover…');
@@ -275,7 +369,8 @@
       if (!sendControl('measure')) throw new Error('Collegamento con il Rover interrotto.');
     } catch (error) {
       setControlState('idle', error.message);
-      await measureHeading();
+      markCheck('orientation-check', false, 'Rover irraggiungibile');
+      show('heading-measurement-status', error.message);
     }
   }
 
@@ -314,22 +409,30 @@
       const heading = (Math.atan2(east, north) / toRadians + 360) % 360;
       const last = samples.at(-1);
       headingMeasurement = { heading_deg: heading, lat: last.lat, lon: last.lon, fix_timestamp: last.last_seen };
+      markCheck('orientation-check', true, 'Misura disponibile per l’anteprima');
       show('heading-measurement-status', `Orientamento stimato: ${heading.toFixed(1)}° da nord su ${meters(length)}.`);
     } catch (error) {
+      markCheck('orientation-check', false, 'Misura non completata');
       show('heading-measurement-status', 'Misura interrotta. ' + error.message);
     } finally {
       button.disabled = false;
     }
   }
 
-  async function loadSharedMissions() {
+  async function loadSharedMissions(preferredFilename = null) {
     try {
       const data = await readHub(archiveUrl);
       archivedMissions = data.recordings;
       renderHistoryList();
+      const saved = archivedMissions.find(item => item.filename === preferredFilename);
+      if (saved) {
+        $('history').value = missionUrl(saved);
+        await selectHistory();
+      }
       show('history-status', archivedMissions.length
         ? `${archivedMissions.length} tracce nell’archivio HP.`
         : 'Nessuna traccia su HP. Importa file JSON o sincronizza dal Rover in Registrazioni.');
+      return Boolean(saved && selectedTrace?.filename === preferredFilename);
     } catch (error) {
       show('history-status', 'Archivio missioni HP non disponibile: ' + error.message);
     }
@@ -428,14 +531,11 @@
     clearApproachPreview();
     selectedTrace = null;
     selectedSource = null;
-    $('trace-line').setAttribute('points', '');
+    editedPoints = null;
+    undoTrace.length = redoTrace.length = 0;
+    setTraceTool(null, 'Seleziona una traccia.');
+    show('trace-title', '');
     if (geoMap && geoRoute) { geoMap.removeLayer(geoRoute); geoRoute = null; }
-    for (const id of ['trace-start', 'trace-end']) { $(id).setAttribute('cx', '-20'); $(id).setAttribute('cy', '-20'); }
-    $('points-body').replaceChildren();
-    $('raw-details').open = false;
-    show('raw-json', '');
-    for (const id of ['trace-source', 'trace-date', 'trace-count', 'trace-quality', 'trace-length', 'trace-motors']) show(id, '—');
-    show('point-note', '');
     refreshReady();
   }
   async function selectHistory() {
@@ -482,54 +582,20 @@
     }
     selectedTrace = {mission, filename};
     selectedSource = source;
-    const points = mission.points;
-    const valid = points.filter(p => p?.lat != null && p?.lon != null
+    const valid = mission.points.filter(p => p?.lat != null && p?.lon != null
       && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))
       && Math.abs(Number(p.lat)) <= 90 && Math.abs(Number(p.lon)) <= 180);
-    const quality = {};
-    for (const point of points) {
-      const status = String(point?.rtk_status || 'NON INDICATO');
-      quality[status] = (quality[status] || 0) + 1;
-    }
-    const origin = valid[0];
-    let length = 0;
-    const xy = valid.map(point => {
-      const lat = Number(point.lat), lon = Number(point.lon);
-      return [Math.PI / 180 * (lon - origin.lon) * R * Math.cos(Math.PI / 180 * (lat + Number(origin.lat)) / 2),
-              Math.PI / 180 * (lat - Number(origin.lat)) * R];
-    });
-    for (let i = 1; i < xy.length; i++) length += Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]);
-    drawTrace(xy);
     drawGeoMap(valid);
-    show('trace-title', `${filename} · ${mission.mission || 'senza nome'}`);
-    show('trace-source', source);
-    show('trace-date', dateText(mission.timestamp || points[0]?.fix_timestamp || points[0]?.timestamp));
-    show('trace-count', `${points.length} (${valid.length} con coordinate)`);
-    show('trace-quality', Object.entries(quality).map(([status, count]) => `${status}: ${count}`).join(' · ') || '—');
-    show('trace-length', meters(length));
-    show('trace-motors', points.filter(p => p && typeof p === 'object' && ('motor_left_pct' in p || 'motor_left_output_pct' in p)).length);
-    show('point-note', points.length > 500 ? `Mostrati i primi 500 di ${points.length} punti; il JSON completo è disponibile qui sotto.` : `${points.length} punti disponibili.`);
-    renderPointTable(points.slice(0, 500));
+    if (shared) {
+      editedPoints = valid.length === mission.points.length ? valid : null;
+      undoTrace.length = redoTrace.length = 0;
+      $('trace-copy-name').value = `${String(mission.mission || filename.replace(/\.json$/i, '')).slice(0, 68)} modificata`;
+      setTraceTool(null, editedPoints?.length >= 2 ? 'Scegli Linea o Ritaglia.' : 'Servono almeno due punti con coordinate valide.');
+    }
+    show('trace-title', valid.length ? '' : 'La traccia non contiene coordinate valide.');
     refreshReady();
   }
 
-  function drawTrace(xy) {
-    if (!xy.length) return;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const [x, y] of xy) {
-      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-    }
-    const scale = Math.min(590 / Math.max(maxX - minX, 0.1), 310 / Math.max(maxY - minY, 0.1));
-    const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
-    const step = Math.max(1, Math.ceil(xy.length / 5000));
-    const display = xy.filter((_, index) => index % step === 0 || index === xy.length - 1);
-    const plotted = display.map(([x, y]) => [320 + (x - midX) * scale, 180 - (y - midY) * scale]);
-    $('trace-line').setAttribute('points', plotted.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
-    [['trace-start', plotted[0]], ['trace-end', plotted[plotted.length - 1]]].forEach(([id, [x, y]]) => {
-      $(id).setAttribute('cx', x.toFixed(1)); $(id).setAttribute('cy', y.toFixed(1));
-    });
-  }
   function ensureMap() {
     if (geoMap) return true;
     if (!window.L) {
@@ -537,6 +603,7 @@
       return false;
     }
     geoMap = L.map('geo-map').setView([45.9055, 12.438], 18);
+    geoMap.on('click', editTraceAt);
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
       maxNativeZoom: 18, maxZoom: 22, attribution: 'Tiles © Esri',
     }).addTo(geoMap);
@@ -624,7 +691,7 @@
     const bounds = fenceLayers.getBounds();
     if (bounds.isValid()) geoMap.fitBounds(bounds.pad(0.2), {maxZoom: 19});
   }
-  function drawGeoMap(points) {
+  function drawGeoMap(points, fit = true) {
     clearApproachPreview();
     if (!ensureMap() || !points.length) return;
     if (geoRoute) geoMap.removeLayer(geoRoute);
@@ -634,23 +701,175 @@
       L.circleMarker(latlngs[0], {radius: 6, color: '#22c55e', fillOpacity: 1, pmIgnore: true}),
       L.circleMarker(latlngs[latlngs.length - 1], {radius: 6, color: '#f43f5e', fillOpacity: 1, pmIgnore: true}),
     ]).addTo(geoMap);
-    setTimeout(() => { geoMap.invalidateSize(); geoMap.fitBounds(geoRoute.getBounds().pad(0.25), {maxZoom: 19}); }, 0);
+    if (fit) {
+      const bounds = geoRoute.getBounds().pad(0.25);
+      setTimeout(() => { geoMap.invalidateSize(); geoMap.fitBounds(bounds, {maxZoom: 19}); }, 0);
+    }
     show('map-status', 'Traccia sulla mappa: verde partenza, rosso arrivo. Poligono arancione: geofence.');
   }
-  function renderPointTable(points) {
-    const fragment = document.createDocumentFragment();
-    points.forEach((point, index) => {
-      const row = document.createElement('tr');
-      const values = [index + 1, dateText(point?.fix_timestamp || point?.timestamp),
-        point?.lat ?? '—', point?.lon ?? '—', point?.rtk_status || '—',
-        point?.motor_left_pct ?? point?.motor_left_output_pct ?? '—',
-        point?.motor_right_pct ?? point?.motor_right_output_pct ?? '—'];
-      for (const value of values) { const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell); }
-      fragment.append(row);
-    });
-    $('points-body').replaceChildren(fragment);
+
+  function setTraceTool(tool, detail) {
+    editTool = tool;
+    for (const name of ['line', 'trim']) $('trace-' + name + '-tool').setAttribute('aria-pressed', tool === name);
+    show('trace-editor-status', detail);
   }
 
+  function waypoint(a, b, fraction) {
+    return {
+      lat: Number(a.lat) + fraction * (Number(b.lat) - Number(a.lat)),
+      lon: Number(a.lon) + fraction * (Number(b.lon) - Number(a.lon)),
+      kind: 'waypoint',
+    };
+  }
+
+  function cutTrace(points, first, last) {
+    const between = points.slice(first.index + 1, last.index + 1);
+    const start = first.point || waypoint(points[first.index], points[first.index + 1], first.fraction);
+    const end = last.point || waypoint(points[last.index], points[last.index + 1], last.fraction);
+    return [start, ...between, end].filter((point, index, list) => !index
+      || Number(point.lat) !== Number(list[index - 1].lat) || Number(point.lon) !== Number(list[index - 1].lon));
+  }
+
+  function projectOnTrace(points, click) {
+    const xy = points.map(point => geoMap.project([point.lat, point.lon]));
+    return xy.slice(1).flatMap((b, index) => {
+      const a = xy[index];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const lengthSq = dx * dx + dy * dy;
+      if (!lengthSq) return [];
+      const fraction = Math.max(0, Math.min(1, ((click.x - a.x) * dx + (click.y - a.y) * dy) / lengthSq));
+      const distance = Math.hypot(click.x - a.x - fraction * dx, click.y - a.y - fraction * dy);
+      return distance <= 18 ? [{a, dx, dy, fraction, index, distance}] : [];
+    });
+  }
+
+  function findCrossing(segments, click) {
+    let best = null;
+    for (let i = 0; i < segments.length; i++) {
+      const a = segments[i];
+      for (let j = i + 1; j < segments.length; j++) {
+        const b = segments[j];
+        if (b.index - a.index < 2) continue;
+        const determinant = a.dx * b.dy - a.dy * b.dx;
+        if (!determinant) continue;
+        const x = b.a.x - a.a.x, y = b.a.y - a.a.y;
+        const u = (x * b.dy - y * b.dx) / determinant;
+        const v = (x * a.dy - y * a.dx) / determinant;
+        if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+        const distance = Math.hypot(click.x - a.a.x - u * a.dx, click.y - a.a.y - u * a.dy);
+        if (distance <= 18 && (!best || distance < best.distance)) {
+          best = {first: {index: a.index, fraction: u}, last: {index: b.index, fraction: v}, distance};
+        }
+      }
+    }
+    return best;
+  }
+
+  function addLine(points, endpoint, destination) {
+    const origin = endpoint === 'start' ? points[0] : points.at(-1);
+    const distance = geoMap.distance([origin.lat, origin.lon], [destination.lat, destination.lon]);
+    if (distance < 0.01) {
+      if (endpoint === 'join' && distance > 0) return [...points.slice(0, -1), waypoint(destination, destination, 0)];
+      return points;
+    }
+    const count = Math.ceil(distance / 2);
+    if (points.length + count > 10000) throw new Error('La linea supera il limite di 10.000 punti.');
+    const line = Array.from({length: count}, (_, index) => waypoint(origin, destination, (index + 1) / count));
+    if (endpoint === 'join') line[count - 1] = waypoint(destination, destination, 0);
+    return endpoint === 'start' ? [...line.reverse(), ...points] : [...points, ...line];
+  }
+
+  function applyTraceEdit(points) {
+    if (points === editedPoints) return show('trace-editor-status', 'Le estremità coincidono già.');
+    if (points.length < 2) throw new Error('Il ritaglio deve lasciare almeno due punti.');
+    undoTrace.push(editedPoints);
+    redoTrace.length = 0;
+    editedPoints = points;
+    renderTraceEdit();
+  }
+
+  function renderTraceEdit() {
+    drawGeoMap(editedPoints, false);
+    show('trace-editor-status', undoTrace.length ? 'Bozza sulla mappa. Salva la copia prima di validare.' : 'Traccia originale ripristinata.');
+    refreshReady();
+  }
+
+  function editTraceAt(event) {
+    if (!editTool || $('trace-endpoint').disabled) return;
+    const mode = $('trace-endpoint').value;
+    try {
+      if (editTool === 'line') {
+        applyTraceEdit(addLine(editedPoints, mode, event.latlng));
+        return;
+      }
+      const click = geoMap.project(event.latlng);
+      const segments = projectOnTrace(editedPoints, click);
+      if (mode === 'join') {
+        const crossing = findCrossing(segments, click);
+        if (!crossing) throw new Error('Clicca vicino a un incrocio della traccia.');
+        const {first, last} = crossing;
+        const point = waypoint(editedPoints[first.index], editedPoints[first.index + 1], first.fraction);
+        applyTraceEdit(cutTrace(editedPoints, {...first, point}, {...last, point}));
+        return;
+      }
+      const cut = segments.reduce((best, segment) => !best || segment.distance < best.distance ? segment : best, null);
+      if (!cut) throw new Error('Clicca sulla traccia nel punto in cui vuoi tagliare.');
+      const first = {index: 0, point: editedPoints[0]};
+      const last = {index: editedPoints.length - 2, point: editedPoints.at(-1)};
+      applyTraceEdit(mode === 'start' ? cutTrace(editedPoints, cut, last) : cutTrace(editedPoints, first, cut));
+    } catch (error) {
+      show('trace-editor-status', error.message);
+    }
+  }
+
+  function activateTraceTool(tool) {
+    const mode = $('trace-endpoint').value;
+    geoMap.pm?.disableDraw();
+    if (geoMap.pm?.globalEditModeEnabled()) geoMap.pm.disableGlobalEditMode();
+    if (tool === 'line' && mode === 'join') {
+      setTraceTool(null, '');
+      try {
+        applyTraceEdit(addLine(editedPoints, mode, editedPoints[0]));
+      } catch (error) {
+        show('trace-editor-status', error.message);
+      }
+      return;
+    }
+    const detail = tool === 'line' ? 'Clicca sulla mappa per aggiungere un segmento dall’estremità scelta.'
+      : mode === 'join' ? 'Clicca sull’incrocio per tenere il giro e tagliare le due code.'
+      : 'Clicca sulla traccia nel punto di taglio. Verrà rimossa l’estremità scelta.';
+    setTraceTool(editTool === tool ? null : tool, editTool === tool ? 'Strumento disattivato.' : detail);
+  }
+
+  async function saveEditedTrace() {
+    const title = $('trace-copy-name').value.trim();
+    if (!title) {
+      show('trace-editor-status', 'Inserisci un nome per la copia.');
+      $('trace-copy-name').focus();
+      return;
+    }
+    savingTrace = true;
+    refreshReady();
+    const slug = title.normalize('NFKD').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 60);
+    const filename = `${slug || 'traccia'}_${crypto.randomUUID().slice(0, 8)}.json`;
+    const copy = {mission: title, path_kind: 'edited', source_filename: selectedTrace.filename,
+      timestamp: Date.now() / 1000, points: editedPoints};
+    show('trace-editor-status', 'Salvataggio nell’archivio HP…');
+    try {
+      await readHub(archiveUrl + '/import?' + new URLSearchParams({filename}), {
+        method: 'POST', headers: {'Content-Type': 'application/json', 'X-Map-Action': 'import-mission'},
+        body: JSON.stringify(copy),
+      });
+      const loaded = await loadSharedMissions(filename);
+      show('trace-editor-status', loaded ? 'Copia salvata e selezionata. Puoi validarla.'
+        : `Copia ${filename} salvata. Aggiorna l’archivio per selezionarla.`);
+    } catch (error) {
+      show('trace-editor-status', 'Salvataggio non riuscito: ' + error.message);
+    } finally {
+      savingTrace = false;
+      refreshReady();
+    }
+  }
   function applyFence(nextFence, status, updateMap = true) {
     const nextSignature = nextFence ? JSON.stringify(nextFence) : null;
     const changed = fenceSignature !== nextSignature;
@@ -705,6 +924,20 @@
     else show('history-status', 'Aggiornamento dello storico Rover…');
   };
   $('history').onchange = selectHistory;
+  $('trace-endpoint').onchange = () => setTraceTool(null, 'Scegli Linea o Ritaglia.');
+  $('trace-line-tool').onclick = () => activateTraceTool('line');
+  $('trace-trim-tool').onclick = () => activateTraceTool('trim');
+  $('trace-undo').onclick = () => {
+    redoTrace.push(editedPoints);
+    editedPoints = undoTrace.pop();
+    renderTraceEdit();
+  };
+  $('trace-redo').onclick = () => {
+    undoTrace.push(editedPoints);
+    editedPoints = redoTrace.pop();
+    renderTraceEdit();
+  };
+  $('trace-save').onclick = saveEditedTrace;
   async function importSharedFiles(fileList) {
     let archived = 0;
     let failures = 0;
@@ -757,11 +990,13 @@
     readSelectedFence();
   };
   $('fence-draw').onclick = () => {
+    if (editTool) setTraceTool(null, 'Strumento traccia disattivato.');
     if (!ensureMap() || !geoMap.pm) return show('fence-status', 'Disegno non disponibile: importa un GeoJSON.');
     geoMap.pm.enableDraw('Polygon', {pathOptions: {color: '#f59e0b', weight: 4, fillOpacity: 0.15}});
     show('fence-status', 'Clicca sulla mappa per aggiungere vertici; clicca il primo per chiudere.');
   };
   $('fence-edit').onclick = () => {
+    if (editTool) setTraceTool(null, 'Strumento traccia disattivato.');
     if (!fenceLayers?.getLayers().length || !geoMap?.pm) return show('fence-status', 'Disegna o importa prima un geofence.');
     geoMap.pm.toggleGlobalEditMode();
   };
@@ -852,16 +1087,34 @@
       const previousTrace = selectedTrace;
       const previousFence = fence;
       const calibration = headingMeasurement;
-      const entryRadius = Number($('entry-radius').value);
       if (['preparing', 'ready', 'running', 'stopping'].includes(controlState)) {
         stopReplay('Arresto richiesto. Attendi prima di ripetere la validazione.');
         return;
       }
       clearApproachPreview();
+      for (const id of ['active-mission', 'reason', 'heading', 'cross', 'clearance', 'goal', 'curvature', 'target']) show(id, null);
+      if (canControl) {
+        show('active-mission', item.filename);
+        if (!calibration || !calibratedOnRover) {
+          markCheck('position-check', null, 'Prima completa la misura GNSS a Rover fermo');
+          show('message', 'Valida dopo la spunta verde accanto a Misura orientamento GNSS.');
+          return;
+        }
+        if (!sendControl('prepare', {
+          mission: previousTrace.mission, geofence: previousFence,
+        })) {
+          markCheck('check-link', false, 'WebSocket chiuso');
+          show('message', 'Collegamento interrotto. Ripeti la misura GNSS.');
+          return;
+        }
+        markCheck('position-check', null, 'Verifica a bordo in corso');
+        setControlState('preparing', 'Verifica di posa, sensori, profilo e geofence a bordo…');
+        show('message', 'Validazione a bordo in corso…');
+        return;
+      }
       validating = true;
       $('load').disabled = true;
       show('message', 'Validazione con il Rover in corso…');
-      for (const id of ['active-mission', 'reason', 'heading', 'cross', 'clearance', 'goal', 'curvature', 'target']) show(id, null);
       try {
         const data = await readHub(archiveUrl + '/validate', {
           method: 'POST', headers: {'Content-Type': 'application/json', 'X-Map-Action': 'validate-replay'},
@@ -870,8 +1123,7 @@
             calibration, entry_radius_m: entryRadius
           })
         });
-        if (previousTrace !== selectedTrace || previousFence !== fence || calibration !== headingMeasurement
-            || entryRadius !== Number($('entry-radius').value)) {
+        if (previousTrace !== selectedTrace || previousFence !== fence || calibration !== headingMeasurement) {
           show('message', 'Traccia o geofence cambiati. Avvia una nuova validazione.');
           return;
         }
@@ -880,25 +1132,10 @@
         if (data.ok && preview) {
           show('active-mission', item.filename);
           if (data.approach) {
-            const approach = data.approach;
-            show('approach-status', approach.reason);
-            if (approach.segment && geoMap) {
-              approachLayer = L.polyline(approach.segment, { color: '#f59e0b', dashArray: '6 6' }).addTo(geoMap);
-            }
+            drawApproach(data.approach.segment, data.approach.reason);
           }
           show('reason', preview.reason || '—');
-          show('heading', preview.heading_source || '—');
-          show('cross', meters(preview.cross_track_error_m));
-          show('clearance', meters(preview.boundary_clearance_m));
-          show('goal', meters(preview.goal_distance_m));
-          show('curvature', preview.curvature_1pm == null ? '—' : `${preview.curvature_1pm} 1/m`);
-          show('target', preview.target ? `${preview.target.x_east_m} m est, ${preview.target.y_north_m} m nord` : '—');
-        }
-        if (data.ok && calibration && calibratedOnRover && document.hasFocus() && !document.hidden
-            && sendControl('prepare', {
-              mission: previousTrace.mission, geofence: previousFence, entry_radius_m: entryRadius,
-            })) {
-          setControlState('preparing', 'Verifica di profilo, orientamento e geofence a bordo…');
+          renderGuidance(preview);
         }
       } catch (error) {
         show('message', 'Validazione non riuscita. Verifica che il Rover sia acceso e raggiungibile.');
@@ -916,17 +1153,6 @@
     show('message', 'Validazione in corso…');
   };
   $('unload').onclick = () => send({type: 'replay_unload'});
-  $('download').onclick = () => {
-    if (!selectedTrace) return;
-    const blob = new Blob([JSON.stringify(selectedTrace.mission, null, 2)], {type: 'application/json'});
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = selectedTrace.filename.replace(/[\\/:*?"<>|]/g, '_');
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-  $('raw-details').ontoggle = () => show('raw-json', $('raw-details').open && selectedTrace ? JSON.stringify(selectedTrace.mission, null, 2) : '');
   window.addEventListener('focus', readSelectedFence);
   window.addEventListener('storage', event => {
     if (['terminator_zones_geojson', 'terminator_selected_geofence_id'].includes(event.key)) readSelectedFence();
@@ -935,40 +1161,27 @@
   if (shared) {
     $('saved-fences').onchange = openSharedFence;
     $('replay-heading-calibration').hidden = false;
+    $('trace-editor').hidden = false;
     $('measure-heading').onclick = canControl ? measureForReplay : measureHeading;
-    $('entry-radius').onchange = clearApproachPreview;
     $('approach-label').hidden = $('approach-status').hidden = false;
     for (const id of ['replay-rover-connect', 'save-pc-fence', 'unload']) $(id).hidden = true;
     $('replay-archive').hidden = false;
     show('replay-mode', 'Scegli una traccia e prepara il geofence. La validazione usa la posizione attuale del Rover.');
     $('replay-drive').hidden = false;
     if (canControl) {
-      const start = $('replay-start');
-      start.onpointerdown = event => {
-        if (event.button !== 0 || !event.isPrimary || controlState !== 'ready') return;
-        start.focus();
-        start.setPointerCapture(event.pointerId);
-        holding = true;
+      $('replay-start').onclick = () => {
+        if (controlState !== 'ready' || runRequested || document.hidden || !document.hasFocus()) return;
+        runRequested = true;
+        setControlState('ready', 'Avvio richiesto…');
       };
-      function release() { if (holding) stopReplay(); }
-      start.onpointerup = start.onpointercancel = start.onlostpointercapture = release;
-      start.onkeydown = event => {
-        if (event.code !== 'Space') return;
-        event.preventDefault();
-        if (!event.repeat && controlState === 'ready') holding = true;
-      };
-      start.onkeyup = event => {
-        if (event.code === 'Space') {
-          event.preventDefault();
-          release();
-        }
-      };
-      start.onblur = release;
+      function stopOnFocusLoss() {
+        if (runRequested) stopReplay('Arresto richiesto. La pagina ha perso il primo piano.');
+      }
       $('replay-stop').onclick = () => stopReplay();
       window.addEventListener('keydown', event => { if (event.code === 'Escape') stopReplay(); });
-      window.addEventListener('blur', release);
-      window.addEventListener('pagehide', () => { holding = false; controlSocket?.close(); });
-      document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+      window.addEventListener('blur', stopOnFocusLoss);
+      window.addEventListener('pagehide', () => { runRequested = false; controlSocket?.close(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) stopOnFocusLoss(); });
     } else {
       show('replay-drive-status', 'Controllo Rover via Tailscale indisponibile su questo indirizzo.');
       show('replay-actuation', 'Solo anteprima');
