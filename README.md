@@ -64,6 +64,8 @@ Quando modifichi `vigneto.html` o `vineyard.js` sul Rover, aggiorna anche le cop
 
 ## Riproduzione
 
+Il primo giro ad anello è stato riportato il **2 dicembre 2026, nel pomeriggio**. La coppia pubblicata di riferimento è **HP `728401a`** e **Rover `38f3662`**, push delle **14:42:19 CET** successivi al resoconto. [Codice 0 di inizio dicembre](https://github.com/st3oleg/boyz-terminator/blob/main/docs/codice-0-inizio-dicembre.md)
+
 Come in Autopilota, un tocco su **WASD** o su un pulsante cambia subito il gradino richiesto. Il valore resta impostato al rilascio. Dopo 0,3 s dall'ultimo cambio di richiesta, il Rover applica una rampa di 1 s. **Spazio**, **STOP manuale** o **Esc** portano subito i motori a zero. Il manuale si ferma anche se la scheda perde il focus o il collegamento. Durante **Misura orientamento GNSS**, tieni premuto **Avanti** o **W**. In questa fase il rilascio ferma il Rover.
 
 La **Vista di guida** affianca la mappa durante la riproduzione. Mostra il tratto attorno al Rover in azzurro e la direzione calcolata in giallo. La vista usa un modello semplificato da `webots/worlds/meshes/chassis.STL`. Quando la corsa termina, conserva l'ultimo fotogramma e il motivo dell'arresto.
