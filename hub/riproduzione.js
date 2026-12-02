@@ -12,6 +12,8 @@
   const perimeterUrl = '/api/v1/map/perimeters';
   const replayGeofenceKey = 'terminator_hp_replay_geofence';
   let archivedMissions = [];
+  let archiveRequest = 0;
+  let deletingTrace = false;
   let sharedFences = [];
   let fenceRequest = 0;
   let validating = false;
@@ -55,6 +57,7 @@
   let manualSupported = false;
   let manualBusy = false;
   let manualRequested = null;
+  let manualKey = null;
   let guidanceView = null;
   let measurementTimer = null;
   let calibrationTimer = null;
@@ -91,15 +94,17 @@
       || (shared && (undoTrace.length > 0 || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState)));
     $('save-pc-fence').disabled = !fence;
     $('save-rover-fence').disabled = !(fence && (shared || ws?.readyState === WebSocket.OPEN));
-    const editable = shared && geoMap && editedPoints?.length >= 2 && !validating && !savingTrace && controlState === 'idle';
+    const editable = shared && geoMap && editedPoints?.length >= 2 && !validating && !savingTrace
+      && !deletingTrace && controlState === 'idle';
     for (const id of ['trace-endpoint', 'trace-line-tool', 'trace-trim-tool', 'trace-copy-name']) $(id).disabled = !editable;
     $('trace-undo').disabled = !editable || !undoTrace.length;
     $('trace-redo').disabled = !editable || !redoTrace.length;
     $('trace-save').disabled = !editable || !undoTrace.length;
     $('replay-resume').disabled = !canControl || controlState !== 'idle' || !resumeAvailable
-      || manualBusy || undoTrace.length > 0 || runSelection?.trace !== selectedTrace || runSelection?.fence !== fenceSignature;
-    if (manualBusy || manualConnecting) $('load').disabled = true;
-    $('measure-heading').disabled = manualBusy || manualConnecting
+      || manualBusy || deletingTrace || undoTrace.length > 0
+      || runSelection?.trace !== selectedTrace || runSelection?.fence !== fenceSignature;
+    if (manualBusy || manualConnecting || deletingTrace) $('load').disabled = true;
+    $('measure-heading').disabled = manualBusy || manualConnecting || deletingTrace
       || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState);
     const connected = controlSocket?.readyState === WebSocket.OPEN;
     $('manual-connect').disabled = manualConnecting || connected || controlState !== 'idle';
@@ -109,7 +114,10 @@
         || (controlState === 'measuring' && button.dataset.drive !== 'forward');
     }
     $('manual-stop').disabled = !manualBusy;
-    $('history').disabled = savingTrace;
+    $('history').disabled = savingTrace || deletingTrace;
+    $('refresh').disabled = deletingTrace;
+    $('delete-trace').disabled = !shared || !$('history').value || savingTrace || deletingTrace || validating
+      || manualBusy || controlState !== 'idle';
   }
 
   function connect() {
@@ -284,9 +292,11 @@
     manualBusy = true;
     show('manual-status', 'Comando manuale in corso.');
     refreshReady();
+    return true;
   }
 
   function stopManual() {
+    manualKey = null;
     if (!manualRequested) return;
     manualRequested = null;
     sendControl('manual_stop');
@@ -353,7 +363,7 @@
         controlSocket = null;
         headingMeasurement = null;
         calibratedOnRover = runRequested = pauseRequested = false;
-        manualRequested = null;
+        manualRequested = manualKey = null;
         manualSupported = manualBusy = false;
         show('manual-status', 'Rover scollegato.');
         resumeAvailable = false;
@@ -406,7 +416,7 @@
             sendControl('manual_hold', {challenge: data.challenge});
           }
         } else if (data.state === 'manual_stopped' || data.state === 'manual_blocked') {
-          manualRequested = null;
+          manualRequested = manualKey = null;
           manualBusy = false;
           show('manual-status', data.detail);
           refreshReady();
@@ -577,8 +587,10 @@
   }
 
   async function loadSharedMissions(preferredFilename = null) {
+    const request = ++archiveRequest;
     try {
       const data = await readHub(archiveUrl);
+      if (request !== archiveRequest) return false;
       archivedMissions = data.recordings;
       renderHistoryList();
       const saved = archivedMissions.find(item => item.filename === preferredFilename);
@@ -586,12 +598,38 @@
         $('history').value = missionUrl(saved);
         await selectHistory();
       }
-      show('history-status', archivedMissions.length
-        ? `${archivedMissions.length} tracce nell’archivio HP.`
-        : 'Nessuna traccia su HP. Controlla l’archivio in Registrazioni.');
+      if (request === archiveRequest) {
+        show('history-status', archivedMissions.length
+          ? `${archivedMissions.length} tracce nell’archivio HP.`
+          : 'Nessuna traccia su HP. Controlla l’archivio in Registrazioni.');
+      }
       return Boolean(saved && selectedTrace?.filename === preferredFilename);
     } catch (error) {
-      show('history-status', 'Archivio missioni HP non disponibile: ' + error.message);
+      if (request === archiveRequest) show('history-status', 'Archivio missioni HP non disponibile: ' + error.message);
+    }
+  }
+
+  async function deleteSelectedTrace() {
+    if ($('delete-trace').disabled) return;
+    const key = $('history').value;
+    const item = archivedMissions.find(entry => missionUrl(entry) === key);
+    if (!item || !window.confirm(`Eliminare «${item.title}» dall’archivio HP?\n${item.filename}`)) return;
+    deletingTrace = true;
+    refreshReady();
+    show('history-status', 'Eliminazione in corso…');
+    try {
+      await readHub(key, {method: 'DELETE', headers: {'X-Map-Action': 'delete-mission'}});
+      archiveRequest++;
+      archivedMissions = archivedMissions.filter(entry => missionUrl(entry) !== key);
+      renderHistoryList(false);
+      show('message', 'Seleziona una traccia.');
+      show('reason', null);
+      show('history-status', `Traccia eliminata: ${item.filename}`);
+    } catch (error) {
+      show('history-status', 'Eliminazione non riuscita: ' + error.message);
+    } finally {
+      deletingTrace = false;
+      refreshReady();
     }
   }
 
@@ -651,12 +689,13 @@
     }
   }
 
-  function renderHistoryList() {
+  function renderHistoryList(selectFirst = true) {
     const previous = $('history').value;
     if (shared) {
       $('history').replaceChildren(new Option('Seleziona una traccia', ''), ...archivedMissions.map(item =>
         new Option(`${item.title} · ${item.filename} · ${item.points} punti`, missionUrl(item))));
-      $('history').value = archivedMissions.some(item => missionUrl(item) === previous) ? previous : $('history').options[1]?.value || '';
+      $('history').value = archivedMissions.some(item => missionUrl(item) === previous) ? previous
+        : (selectFirst ? $('history').options[1]?.value || '' : '');
       if ($('history').value !== previous || !selectedTrace) selectHistory();
       return;
     }
@@ -1085,6 +1124,7 @@
     else show('history-status', 'Aggiornamento dello storico Rover…');
   };
   $('history').onchange = selectHistory;
+  $('delete-trace').onclick = deleteSelectedTrace;
   $('trace-endpoint').onchange = () => setTraceTool(null, 'Scegli Linea o Ritaglia.');
   $('trace-line-tool').onclick = () => activateTraceTool('line');
   $('trace-trim-tool').onclick = () => activateTraceTool('trim');
@@ -1532,7 +1572,11 @@
           refreshReady();
         }
       };
-      for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
+      const directionButtons = Object.fromEntries([...$('manual-directions').querySelectorAll('[data-drive]')]
+        .map(button => [button.dataset.drive, button]));
+      const manualDirections = {w: 'forward', a: 'left', s: 'reverse', d: 'right'};
+      const editing = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+      for (const button of Object.values(directionButtons)) {
         button.onpointerdown = event => {
           if (event.button !== 0 || button.disabled || manualBusy) return;
           event.preventDefault();
@@ -1578,8 +1622,18 @@
           stopReplay();
           return;
         }
-        if (event.code !== 'Space' || event.isComposing
-            || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+        if (event.isComposing || event.target.closest(editing)) return;
+        const key = event.key.toLowerCase();
+        if (Object.hasOwn(manualDirections, key)) {
+          if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+          const direction = manualDirections[key];
+          if (!directionButtons[direction].disabled) {
+            event.preventDefault();
+            if (!event.repeat && startManual(direction)) manualKey = event.code;
+          }
+          return;
+        }
+        if (event.code !== 'Space') return;
         const replayActive = runRequested || controlState === 'running';
         const replayButton = event.target.closest('#manual-directions button, #replay-start, #replay-resume');
         if (replayActive || manualBusy || pauseRequested || replayButton) event.preventDefault();
@@ -1589,6 +1643,12 @@
         pauseRequested = true;
         stopReplay('Pausa richiesta al Rover…');
       });
+      window.addEventListener('keyup', event => {
+        if (event.code === manualKey) stopManual();
+      });
+      window.addEventListener('focusin', event => {
+        if (manualKey && event.target.closest(editing)) stopManual();
+      });
       window.addEventListener('blur', stopManual);
       window.addEventListener('pagehide', () => { runRequested = false; controlSocket?.close(); });
       document.addEventListener('visibilitychange', () => { if (document.hidden) stopManual(); });
@@ -1597,6 +1657,7 @@
       show('replay-actuation', 'Solo anteprima');
     }
     show('refresh', 'Aggiorna archivio HP');
+    $('delete-trace').hidden = false;
     show('load', 'Valida con la posizione attuale del Rover');
     show('use-map-fence', 'Carica un’area della Mappa Live');
     show('save-rover-fence', 'Salva come nuovo geofence su HP');

@@ -56,6 +56,16 @@ def register_recordings(app, here, devices, connect):
             "points INTEGER NOT NULL, mission TEXT NOT NULL, "
             "PRIMARY KEY (device_id, filename))"
         )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS deleted_recordings ("
+            "device_id TEXT NOT NULL, filename TEXT NOT NULL, "
+            "PRIMARY KEY (device_id, filename))"
+        )
+        db.execute(
+            "CREATE VIEW IF NOT EXISTS active_recordings AS "
+            "SELECT r.* FROM recordings r WHERE NOT EXISTS ("
+            "SELECT 1 FROM deleted_recordings d WHERE d.device_id = r.device_id AND d.filename = r.filename)"
+        )
 
     def archive(device_id, filename, mission, serialized):
         title = mission.get("mission")
@@ -105,7 +115,7 @@ def register_recordings(app, here, devices, connect):
         with closing(connect()) as db:
             ensure_archive(db)
             row = db.execute(
-                "SELECT mission FROM recordings WHERE device_id = ? AND filename = ?",
+                "SELECT mission FROM active_recordings WHERE device_id = ? AND filename = ?",
                 (data["device_id"], data["filename"]),
             ).fetchone()
         if row is None:
@@ -179,7 +189,7 @@ def register_recordings(app, here, devices, connect):
         with closing(connect()) as db:
             ensure_archive(db)
             rows = db.execute(
-                "SELECT device_id, filename, title, points FROM recordings ORDER BY filename COLLATE NOCASE"
+                "SELECT device_id, filename, title, points FROM active_recordings ORDER BY filename COLLATE NOCASE"
             ).fetchall()
         return jsonify(
             sources=sorted(sources),
@@ -199,9 +209,14 @@ def register_recordings(app, here, devices, connect):
                 raise ValueError("Catalogo Rover non valido")
         except (OSError, HTTPException, ValueError, RecursionError):
             return jsonify(error="rover_unavailable"), 502
-        return jsonify(missions=[name for name in catalog["missions"] if valid_filename(name)])
+        with closing(connect()) as db:
+            ensure_archive(db)
+            deleted = {name for (name,) in db.execute(
+                "SELECT filename FROM deleted_recordings WHERE device_id = ?", (device_id,)
+            )}
+        return jsonify(missions=[name for name in catalog["missions"] if valid_filename(name) and name not in deleted])
 
-    @app.route("/api/v1/recordings/<device_id>/mission", methods=["GET", "POST", "PUT"])
+    @app.route("/api/v1/recordings/<device_id>/mission", methods=["GET", "POST", "PUT", "DELETE"])
     def recording(device_id):
         if request.method == "PUT":
             return receive_mission(device_id)
@@ -212,12 +227,25 @@ def register_recordings(app, here, devices, connect):
             with closing(connect()) as db:
                 ensure_archive(db)
                 row = db.execute(
-                    "SELECT mission FROM recordings WHERE device_id = ? AND filename = ?",
+                    "SELECT mission FROM active_recordings WHERE device_id = ? AND filename = ?",
                     (device_id, filename),
                 ).fetchone()
             if row is None:
                 return jsonify(error="mission_not_archived"), 404
             return Response(row[0], mimetype="application/json")
+        if request.method == "DELETE":
+            if request.headers.get("X-Map-Action") != "delete-mission":
+                return jsonify(error="invalid_action"), 403
+            with closing(connect()) as db, db:
+                ensure_archive(db)
+                result = db.execute(
+                    "INSERT OR IGNORE INTO deleted_recordings "
+                    "SELECT device_id, filename FROM recordings WHERE device_id = ? AND filename = ?",
+                    (device_id, filename),
+                )
+                if not result.rowcount:
+                    return jsonify(error="mission_not_archived"), 404
+            return jsonify(status="deleted")
         if request.headers.get("X-Map-Action") != "archive-mission":
             return jsonify(error="invalid_action"), 403
         if device_id not in sources:

@@ -20,6 +20,7 @@
     button{background:#2563eb;color:white;border:0;cursor:pointer;margin:12px 8px 0 0}
     button.secondary{background:#34465e}button:disabled{opacity:.5;cursor:not-allowed}
     #replay-stop{background:#b91c1c}
+    #delete-trace{background:#7f2632}
     .workspace{display:grid;grid-template-columns:var(--settings-width,calc(50% - 8px)) 16px minmax(0,1fr);align-items:start}
     .settings-pane,.monitor-pane{min-width:0}
     .settings-pane h1{margin-top:0}
@@ -118,7 +119,8 @@
     <label for="history">Registrazioni disponibili</label>
     <select id="history" size="8"><option value="">Caricamento delle registrazioni…</option></select>
     <button id="refresh" class="secondary" type="button">Aggiorna storico Rover</button>
-    <p id="history-status" class="muted">In attesa delle registrazioni.</p>
+    <button id="delete-trace" type="button" disabled hidden>Elimina traccia</button>
+    <p id="history-status" class="muted" role="status">In attesa delle registrazioni.</p>
     <p id="trace-title" class="muted" role="status"></p>
   </section>
   <section class="panel">
@@ -244,7 +246,7 @@
             <button id="manual-connect" class="secondary" type="button">Collega Rover</button>
             <button id="manual-stop" type="button" disabled>STOP manuale</button>
           </div>
-          <p>Tieni premuta una direzione. Rilascia per fermarti.</p>
+          <p>Tieni premuto un pulsante di direzione o un tasto WASD. Rilascia per fermarti.</p>
           <p id="manual-status" role="status">Rover scollegato.</p>
         </div>
         <div class="manual-directions" id="manual-directions">
@@ -265,6 +267,6 @@
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=1"></script>
-  <script src="riproduzione.js?v=17"></script>
+  <script src="riproduzione.js?v=19"></script>
 </body>
 </html>
