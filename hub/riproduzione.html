@@ -30,9 +30,9 @@
     .pane-divider::after{content:"";position:sticky;display:block;top:calc(50vh - 24px);width:6px;height:48px;margin:0 auto;border-radius:4px;background:#6c86a5}
     .pane-divider:hover::before,.pane-divider:focus-visible::before,.pane-divider[data-dragging]::before{background:#7dd3fc}
     .pane-divider:focus-visible,.guidance-panel button:focus-visible{outline:2px solid #7dd3fc;outline-offset:1px}
-    .monitor-pane{position:sticky;top:16px;display:grid;grid-template-columns:minmax(min(100%, 220px), 1.45fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:10px;height:max(480px, calc(100dvh - 36px));isolation:isolate}
+    .monitor-pane{position:sticky;top:16px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:10px;height:max(480px, calc(100dvh - 36px));isolation:isolate}
     .map-jump{display:none}
-    .manual-panel{grid-column:1;z-index:2;min-width:0;margin:0;padding:6px 10px 8px;font-size:.82rem}
+    .manual-panel{position:relative;justify-self:start;z-index:2;box-sizing:border-box;width:clamp(min(100%, 220px), var(--manual-width, var(--manual-default-width, 58%)), 100%);min-width:0;min-height:min(var(--manual-height, 0px), 48dvh);margin:0;padding:6px 10px 8px;font-size:.82rem}
     .manual-panel legend{padding:0 5px;font-weight:600}
     .manual-content{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 205px),1fr));align-items:center;gap:8px}
     .manual-panel p{margin:4px 0}
@@ -51,25 +51,39 @@
     #geo-map{grid-column:1/-1;min-width:0;border:1px solid #30435c;border-radius:8px;background:#0d192a;z-index:0}
     .guidance-panel{position:absolute;right:0;bottom:0;z-index:1;box-sizing:border-box;width:40%;aspect-ratio:4/5;background:#0d192a;border:1px solid #496078;border-radius:8px;overflow:hidden;box-shadow:0 4px 20px #0007;cursor:pointer}
     .guidance-panel:not([hidden]){display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-    .guidance-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px;padding:4px 6px}
+    .guidance-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px;padding:8px 9px 4px}
     .guidance-header h3{margin:0;font-size:.8rem}
     #guidance-tools:not([hidden]){display:flex;gap:4px}
-    .guidance-panel button{margin:0;padding:0 5px;min-height:28px;line-height:1}
-    .guidance-panel button[aria-disabled="true"]{opacity:.5;cursor:default}
+    .guidance-header button{margin:0;padding:0 5px;min-height:28px;line-height:1}
+    .guidance-header button[aria-disabled="true"]{opacity:.5;cursor:default}
     #guidance-toggle{background:transparent;text-align:left}
     #guidance-move{cursor:grab;touch-action:none;user-select:none}
     #guidance-move[data-dragging]{cursor:grabbing}
-    .guidance-caption{padding:3px 6px}
+    .guidance-caption{padding:3px 9px 8px}
     .guidance-caption p{margin:0;font-size:.72rem;overflow-wrap:anywhere}
     #guidance-metrics:empty{display:none}
     #guidance-canvas{display:block;width:100%;height:100%;min-height:0}
+    .resize-edge{position:absolute;z-index:3;display:grid;place-items:center;margin:0;padding:0;background:transparent;border-radius:4px;touch-action:none;user-select:none}
+    .resize-edge:focus-visible{outline:2px solid #7dd3fc;outline-offset:-1px}
+    .resize-edge::after{content:"";border-radius:4px;background:#6c86a5;opacity:.65}
+    .resize-edge:hover::after,.resize-edge:focus-visible::after,.resize-edge[data-dragging]::after{background:#7dd3fc;opacity:1}
+    .resize-edge:is([data-edge="top"],[data-edge="bottom"]){height:8px;left:8px;right:8px;cursor:ns-resize}
+    .resize-edge:is([data-edge="top"],[data-edge="bottom"])::after{width:36px;height:3px}
+    .resize-edge:is([data-edge="left"],[data-edge="right"]){width:8px;top:8px;bottom:8px;cursor:ew-resize}
+    .resize-edge:is([data-edge="left"],[data-edge="right"])::after{width:3px;height:36px}
+    .resize-edge[data-edge="top"]{top:0}
+    .resize-edge[data-edge="bottom"]{bottom:0}
+    .resize-edge[data-edge="left"]{left:0}
+    .resize-edge[data-edge="right"]{right:0}
+    .manual-panel .resize-edge[data-edge="top"]{top:-4px;left:52%;right:12px}
+    .manual-panel .resize-edge[data-edge="right"]{right:-4px}
     @media (max-height:580px){.monitor-pane{position:relative;top:auto}}
     @media (max-width:760px){
       body{padding:12px}
       .workspace{display:flex;flex-direction:column;gap:12px}
       .workspace>*{width:100%}
       .pane-divider{display:none}
-      .monitor-pane{position:relative;top:auto;height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto}
+      .monitor-pane{--manual-default-width:100%;position:relative;top:auto;height:auto;grid-template-rows:auto auto}
       #geo-map{aspect-ratio:1}
       .map-jump{display:inline-block;margin-bottom:12px}
       dl{grid-template-columns:minmax(0,auto) minmax(0,1fr)}
@@ -217,6 +231,10 @@
           <p id="guidance-status" class="muted" role="status">In attesa della riproduzione</p>
           <p id="guidance-metrics" class="muted"></p>
         </div>
+        <button class="resize-edge" data-edge="top" type="button" aria-label="Ridimensiona la Vista di guida dal bordo superiore"></button>
+        <button class="resize-edge" data-edge="right" type="button" aria-label="Ridimensiona la Vista di guida dal bordo destro"></button>
+        <button class="resize-edge" data-edge="bottom" type="button" aria-label="Ridimensiona la Vista di guida dal bordo inferiore"></button>
+        <button class="resize-edge" data-edge="left" type="button" aria-label="Ridimensiona la Vista di guida dal bordo sinistro"></button>
       </section>
     <fieldset id="replay-manual" class="panel manual-panel" hidden>
       <legend>Comandi manuali</legend>
@@ -236,6 +254,8 @@
           <button type="button" data-drive="right" disabled>Destra</button>
         </div>
       </div>
+      <button class="resize-edge" data-edge="top" type="button" aria-label="Regola l’altezza dei comandi manuali"></button>
+      <button class="resize-edge" data-edge="right" type="button" aria-label="Regola la larghezza dei comandi manuali"></button>
     </fieldset>
   </aside>
   </div>
@@ -245,6 +265,6 @@
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=1"></script>
-  <script src="riproduzione.js?v=15"></script>
+  <script src="riproduzione.js?v=16"></script>
 </body>
 </html>

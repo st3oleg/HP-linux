@@ -1297,6 +1297,54 @@
   window.addEventListener('storage', event => {
     if (['terminator_zones_geojson', 'terminator_selected_geofence_id'].includes(event.key)) readSelectedFence();
   });
+
+  function bindResizeEdges(panel, measure, resize) {
+    for (const handle of panel.querySelectorAll('.resize-edge')) {
+      const {edge} = handle.dataset;
+      const horizontal = edge === 'left' || edge === 'right';
+      const position = event => horizontal ? event.clientX : event.clientY;
+      const sign = edge === 'left' || edge === 'top' ? -1 : 1;
+      let drag = null;
+      handle.onpointerdown = event => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        event.preventDefault();
+        handle.focus({preventScroll: true});
+        drag = {start: position(event), size: measure()};
+        handle.setPointerCapture(event.pointerId);
+        handle.dataset.dragging = '';
+      };
+      handle.onpointermove = event => {
+        if (!drag || !handle.hasPointerCapture(event.pointerId)) return;
+        resize(edge, sign * (position(event) - drag.start), drag.size);
+      };
+      handle.onlostpointercapture = () => {
+        drag = null;
+        delete handle.dataset.dragging;
+      };
+      handle.onkeydown = event => {
+        const previous = horizontal ? 'ArrowLeft' : 'ArrowUp';
+        const next = horizontal ? 'ArrowRight' : 'ArrowDown';
+        if (event.key !== previous && event.key !== next) return;
+        event.preventDefault();
+        resize(edge, sign * (event.key === previous ? -16 : 16), measure());
+      };
+    }
+  }
+
+  function setupManualResize() {
+    const manual = $('replay-manual');
+    bindResizeEdges(manual, () => manual.getBoundingClientRect(), (edge, delta, size) => {
+      if (edge === 'right') {
+        const paneWidth = $('monitor-pane').clientWidth;
+        const width = Math.min(paneWidth, Math.max(Math.min(220, paneWidth), size.width + delta));
+        manual.style.setProperty('--manual-width', `${100 * width / paneWidth}%`);
+      } else {
+        const height = Math.min(window.innerHeight * 0.48, Math.max(0, size.height + delta));
+        manual.style.setProperty('--manual-height', `${height}px`);
+      }
+    });
+  }
+
   function setupGuidanceWidget() {
     const pane = $('monitor-pane');
     const map = $('geo-map');
@@ -1316,7 +1364,7 @@
       toggle.setAttribute('aria-expanded', visible);
     }
 
-    function layoutWidget() {
+    function layoutWidget(anchor = null) {
       const bounds = pane.getBoundingClientRect();
       const mapBounds = map.getBoundingClientRect();
       if (!bounds.width || !mapBounds.height) return;
@@ -1324,12 +1372,20 @@
       const minWidth = Math.min(140, maxWidth);
       const width = Math.min(maxWidth, Math.max(minWidth, Math.round(bounds.width * proportion)));
       widget.style.width = `${width}px`;
+      const height = widget.getBoundingClientRect().height;
+      if (anchor) {
+        position = {
+          x: anchor.x + (anchor.edge === 'left' ? anchor.width - width : 0),
+          y: anchor.y + (anchor.edge === 'top' ? anchor.height - height : 0),
+        };
+        proportion = width / bounds.width;
+      }
       const maxX = bounds.width - width;
       const x = Math.min(maxX, Math.max(0, position?.x ?? maxX));
       const controls = manual.getBoundingClientRect();
       const overlapsManual = !manual.hidden && bounds.left + x < controls.right + 8;
       const bottom = overlapsManual ? mapBounds.bottom : bounds.bottom;
-      const maxY = Math.max(0, bottom - bounds.top - widget.offsetHeight);
+      const maxY = Math.max(0, bottom - bounds.top - height);
       const y = Math.min(maxY, Math.max(0, position?.y ?? maxY));
       widget.style.left = `${x}px`;
       widget.style.top = `${y}px`;
@@ -1346,7 +1402,7 @@
     }
 
     widget.addEventListener('click', event => {
-      if (!tools.contains(event.target) && event.target !== toggle) showTools(true);
+      if (!tools.contains(event.target) && event.target !== toggle && !event.target.closest('.resize-edge')) showTools(true);
     });
     toggle.onclick = () => showTools(tools.hidden);
     document.addEventListener('click', event => {
@@ -1379,9 +1435,19 @@
       layoutWidget();
     };
 
-    const observer = new ResizeObserver(layoutWidget);
+    bindResizeEdges(widget, () => {
+      const bounds = widget.getBoundingClientRect();
+      return {x: widget.offsetLeft, y: widget.offsetTop, width: bounds.width, height: bounds.height};
+    }, (edge, delta, size) => {
+      const widthDelta = edge === 'left' || edge === 'right' ? delta : delta * size.width / size.height;
+      proportion = (size.width + widthDelta) / pane.clientWidth;
+      layoutWidget({...size, edge});
+    });
+
+    const observer = new ResizeObserver(() => layoutWidget());
     observer.observe(pane);
     observer.observe(map);
+    observer.observe(manual);
     layoutWidget();
   }
 
@@ -1436,12 +1502,13 @@
     show('replay-mode', 'Scegli una traccia e prepara il geofence. La validazione usa la posizione attuale del Rover.');
     $('replay-drive').hidden = false;
     if (canControl) {
+      $('replay-manual').hidden = false;
+      setupManualResize();
       if (window.ReplayGuidanceView) {
         $('guidance-panel').hidden = false;
         guidanceView = new window.ReplayGuidanceView($('guidance-canvas'), $('guidance-status'), $('guidance-metrics'));
         setupGuidanceWidget();
       }
-      $('replay-manual').hidden = false;
       $('manual-connect').onclick = async () => {
         if (manualConnecting || controlSocket?.readyState === WebSocket.OPEN) return;
         manualConnecting = true;
