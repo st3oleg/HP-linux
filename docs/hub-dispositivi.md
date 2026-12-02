@@ -12,7 +12,7 @@ L'HP Ubuntu ospita le pagine web e i dati condivisi. Sul Lenovo apri [Hub dispos
 | Analisi Scatter | `/scatter_analysis.html` | Campioni GNSS live e storico degli ultimi 15 minuti. |
 | Vigneto | `/vigneto.html` | Rilievo del vigneto e anteprima dei filari. |
 | Registrazioni | `/registrazioni.html` | Consultazione, download e sincronizzazione delle missioni. |
-| Riproduzione | `/riproduzione.html` | Importazione e anteprima delle tracce, geofence e validazione a bordo. |
+| Riproduzione | `/riproduzione.html` | Selezione e modifica delle tracce in archivio, strumenti geofence e validazione a bordo. |
 | Autopilota | `/autopilota.html` | Plancia di teleoperazione, video e salvataggio delle missioni. |
 
 Il vecchio indirizzo HP `/missioni.html` reindirizza a Registrazioni. I segnalibri di Vigneto devono usare `/vigneto.html`. Il server locale del PC continua a generare i mondi Webots dai rilievi esportati. Le pagine Camera singole restano strumenti di prova sul Rover. La vecchia plancia del Rover rimane disponibile finché il collaudo della plancia HP è completo.

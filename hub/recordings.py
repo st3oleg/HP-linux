@@ -131,6 +131,14 @@ def register_recordings(app, here, devices, connect):
     def replay_js():
         return send_file(here / "riproduzione.js")
 
+    @app.get("/guidance-view.js")
+    def guidance_view_js():
+        return send_file(here / "guidance-view.js")
+
+    @app.get("/guidance-chassis.json")
+    def guidance_chassis():
+        return send_file(here / "guidance-chassis.json")
+
     @app.post("/api/v1/recordings/import")
     def import_mission():
         if request.headers.get("X-Map-Action") != "import-mission":

@@ -14,6 +14,8 @@
 !hub/vigneto.html
 !hub/riproduzione.html
 !hub/riproduzione.js
+!hub/guidance-view.js
+!hub/guidance-chassis.json
 !hub/autopilota.html
 !hub/map_store.py
 !hub/collect_base.py

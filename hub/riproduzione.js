@@ -46,6 +46,15 @@
   let roverLinkTimer = null;
   let roverLinkWarned = false;
   let runRequested = false;
+  let resumeAvailable = false;
+  let resumeKey = null;
+  let runSelection = null;
+  let candidateRunSelection = null;
+  let manualConnecting = false;
+  let manualSupported = false;
+  let manualBusy = false;
+  let manualRequested = null;
+  let guidanceView = null;
   let measurementTimer = null;
   let calibrationTimer = null;
   let calibratedOnRover = false;
@@ -86,6 +95,19 @@
     $('trace-undo').disabled = !editable || !undoTrace.length;
     $('trace-redo').disabled = !editable || !redoTrace.length;
     $('trace-save').disabled = !editable || !undoTrace.length;
+    $('replay-resume').disabled = !canControl || controlState !== 'idle' || !resumeAvailable
+      || manualBusy || undoTrace.length > 0 || runSelection?.trace !== selectedTrace || runSelection?.fence !== fenceSignature;
+    if (manualBusy || manualConnecting) $('load').disabled = true;
+    $('measure-heading').disabled = manualBusy || manualConnecting
+      || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState);
+    const connected = controlSocket?.readyState === WebSocket.OPEN;
+    $('manual-connect').disabled = manualConnecting || connected || controlState !== 'idle';
+    const manualReady = canControl && connected && manualSupported && ['idle', 'measuring'].includes(controlState);
+    for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
+      button.disabled = !manualReady || (manualBusy && button.dataset.drive !== manualRequested)
+        || (controlState === 'measuring' && button.dataset.drive !== 'forward');
+    }
+    $('manual-stop').disabled = !manualBusy;
     $('history').disabled = savingTrace;
   }
 
@@ -234,7 +256,6 @@
     controlState = state;
     $('replay-start').disabled = state !== 'ready' || runRequested;
     $('replay-stop').disabled = !['preparing', 'ready', 'running', 'stopping'].includes(state);
-    $('measure-heading').disabled = ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(state);
     show('replay-drive-status', detail);
     show('replay-actuation', state === 'running' ? 'Riproduzione in corso'
       : state === 'stopping' ? 'Arresto richiesto' : 'Trazione automatica ferma');
@@ -253,6 +274,23 @@
     if (!['preparing', 'ready', 'running'].includes(controlState)) return;
     setControlState('stopping', detail);
     sendControl('stop');
+  }
+
+  function startManual(direction) {
+    if (manualBusy || document.hidden || !document.hasFocus()) return;
+    if (!sendControl('manual_arm', {direction})) return;
+    manualRequested = direction;
+    manualBusy = true;
+    show('manual-status', 'Comando manuale in corso.');
+    refreshReady();
+  }
+
+  function stopManual() {
+    if (!manualRequested) return;
+    manualRequested = null;
+    sendControl('manual_stop');
+    show('manual-status', 'Arresto manuale richiesto.');
+    refreshReady();
   }
 
   function cancelRoverLinkWarning() {
@@ -282,6 +320,14 @@
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
       const socket = new WebSocket(url, replayProtocol);
       let incompatible = false;
+      const previousResumeKey = runSelection && resumeKey;
+      let nextResumeKey = null;
+      let restoreAttempts = 0;
+      let restoreTimer = null;
+      function requestRestore() {
+        restoreAttempts++;
+        sendControl('restore_resume', {key: previousResumeKey});
+      }
       controlSocket = socket;
       const timeout = setTimeout(() => socket.close(), 4000);
       socket.onopen = () => {
@@ -289,6 +335,7 @@
         if (socket.protocol === replayProtocol) {
           acknowledgeRoverTraffic();
           markCheck('check-link', true, 'Collegato via Tailscale');
+          refreshReady();
           resolve();
         }
         else {
@@ -297,19 +344,28 @@
         }
       };
       socket.onclose = () => {
+        if (['running', 'stopping'].includes(controlState)) guidanceView?.update(null, 'Collegamento interrotto');
         clearTimeout(timeout);
         clearTimeout(measurementTimer);
         clearTimeout(calibrationTimer);
+        clearTimeout(restoreTimer);
         controlSocket = null;
         headingMeasurement = null;
         calibratedOnRover = runRequested = false;
+        manualRequested = null;
+        manualSupported = manualBusy = false;
+        show('manual-status', 'Rover scollegato.');
+        resumeAvailable = false;
+        candidateRunSelection = null;
         markCheck('check-link', false, incompatible ? 'Software Rover da aggiornare' : 'WebSocket chiuso');
         if (!incompatible) {
           warnIfRoverSilent('La pagina non comunica con il Rover da almeno 2 secondi. Controlla Tailscale e riconnettiti prima di riprendere.');
         }
         markCheck('orientation-check', false, 'Misura da ripetere dopo la riconnessione');
         markCheck('position-check', null, 'Da rivalidare');
-        setControlState('idle', 'Collegamento interrotto. Ripeti la misura per riabilitare l’avvio.');
+        setControlState('idle', previousResumeKey || (runSelection && resumeKey)
+          ? 'Collegamento interrotto. Premi Collega Rover per recuperare la ripresa.'
+          : 'Collegamento interrotto. Ripeti la misura per riabilitare l’avvio.');
         show('replay-actuation', 'Collegamento interrotto');
         reject(new Error(incompatible ? 'Aggiorna il software del Rover e riprova.'
           : 'Controllo riproduzione non raggiungibile sul Rover.'));
@@ -317,13 +373,47 @@
       socket.onmessage = event => {
         const data = JSON.parse(event.data);
         if (data.type !== 'replay_control') return;
+        if (data.state === 'guidance_view') {
+          if (controlState === 'running') guidanceView?.update(data.view);
+          return;
+        }
         acknowledgeRoverTraffic();
-        if (data.state === 'presence') {
+        if (data.state === 'capabilities') {
+          manualSupported = data.manual === true;
+          show('manual-status', manualSupported ? 'Rover collegato.' : 'Aggiorna il Rover per i comandi manuali.');
+          nextResumeKey = typeof data.resume_key === 'string' ? data.resume_key : null;
+          if (previousResumeKey && nextResumeKey) requestRestore();
+          else resumeKey = nextResumeKey;
+          refreshReady();
+        } else if (data.state === 'resume_restored') {
+          if (!data.resume_available && restoreAttempts < 5) {
+            restoreTimer = setTimeout(requestRestore, 400);
+            return;
+          }
+          resumeKey = nextResumeKey;
+          resumeAvailable = data.resume_available === true;
+          showInterruptions(data.interruptions);
+          if (controlState === 'idle' && runSelection?.trace === selectedTrace
+              && runSelection?.fence === fenceSignature) {
+            show('replay-drive-status', resumeAvailable
+              ? 'Ultimo avanzamento recuperato. Premi Riprendi traccia per verificarlo.'
+              : 'Il Rover non ha un punto di ripresa disponibile per questa corsa.');
+          }
+          refreshReady();
+        } else if (data.state === 'manual_presence') {
+          if (manualRequested && document.hasFocus() && !document.hidden) {
+            sendControl('manual_hold', {challenge: data.challenge});
+          }
+        } else if (data.state === 'manual_stopped' || data.state === 'manual_blocked') {
+          manualRequested = null;
+          manualBusy = false;
+          show('manual-status', data.detail);
+          refreshReady();
+        } else if (data.state === 'presence') {
           if (['ready', 'running'].includes(controlState)) {
             warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
           }
-          if (runRequested && document.hasFocus() && !document.hidden
-              && ['ready', 'running'].includes(controlState)) {
+          if (runRequested && ['ready', 'running'].includes(controlState)) {
             sendControl('hold', {challenge: data.challenge});
           }
         } else if (data.state === 'measuring' && controlState === 'connecting') {
@@ -331,10 +421,12 @@
           markCheck('orientation-check', null, 'Misura in corso');
           show('heading-measurement-status', 'Misura in corso per 10 s. Guida in avanti in rettilineo.');
           measurementTimer = setTimeout(() => {
+            stopManual();
+            setControlState('settling', 'Conferma della posa ferma…');
             sendControl('measure_finish');
             show('heading-measurement-status', 'Misura terminata. Ferma il Rover.');
           }, 10000);
-        } else if (data.state === 'settling' && controlState === 'measuring') {
+        } else if (data.state === 'settling' && ['measuring', 'settling'].includes(controlState)) {
           setControlState('settling', data.detail);
           markCheck('orientation-check', null, 'In attesa di due FIX a motori fermi');
           show('heading-measurement-status', data.detail);
@@ -351,12 +443,16 @@
           }, 120000);
           setControlState('idle', 'Valida con la posizione attuale del Rover.');
         } else if (data.state === 'blocked' || data.state === 'stopped') {
+          candidateRunSelection = null;
+          if (typeof data.resume_available === 'boolean') resumeAvailable = data.resume_available;
+          showInterruptions(data.interruptions);
           renderChecks(data.checks);
           if (data.checks?.orientation?.ok === false) calibratedOnRover = false;
           if (controlState === 'preparing') {
             show('message', 'Validazione a bordo bloccata.');
             show('reason', data.detail);
           } else if (data.state === 'stopped') {
+            guidanceView?.update(data.view, data.detail);
             markCheck('position-check', null, 'Da rivalidare prima di ripartire');
             show('reason', data.detail);
             if (['Comando di presenza operatore scaduto', 'Collegamento di supervisione senza risposta',
@@ -374,16 +470,25 @@
         } else if (data.state === 'ready' && controlState === 'preparing') {
           renderChecks(data.checks);
           const validation = data.validation;
+          if (candidateRunSelection && !validation?.resumed) {
+            runSelection = candidateRunSelection;
+            resumeAvailable = false;
+            $('replay-interruptions').hidden = true;
+          }
+          candidateRunSelection = null;
           if (validation) {
             show('message', `Validata a bordo · ${validation.points_count} punti · ${validation.length_m} m`);
             const radius = meters(validation.entry_radius_m);
             const note = ` · ingresso entro ${radius}`;
-            drawApproach(validation.approach, (validation.approach ? 'Raccordo rettilineo verificato' : 'Ingresso in traccia verificato') + note);
+            const approachLabel = validation.resumed ? 'Raccordo di ripresa verificato'
+              : validation.approach ? 'Raccordo rettilineo verificato' : 'Ingresso in traccia verificato';
+            drawApproach(validation.approach, approachLabel + note);
             renderGuidance(validation.guidance);
           }
           setControlState('ready', data.detail);
           warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
         } else if (data.state === 'running' && controlState === 'ready' && runRequested) {
+          guidanceView?.reset();
           setControlState('running', data.detail);
           warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
         }
@@ -391,7 +496,15 @@
     });
   }
 
+  function showInterruptions(count) {
+    if (count > 6) {
+      show('replay-interruptions', `La corsa si è interrotta ${count} volte. Verifica gli arresti prima di riprendere.`);
+      $('replay-interruptions').hidden = false;
+    }
+  }
+
   async function measureForReplay() {
+    if (manualBusy || manualConnecting) return;
     if (['connecting', 'measuring', 'settling', 'stopping'].includes(controlState)) return;
     if (['preparing', 'ready', 'running'].includes(controlState)) {
       stopReplay('Arresto richiesto. Attendi prima di ripetere la misura.');
@@ -470,7 +583,7 @@
       }
       show('history-status', archivedMissions.length
         ? `${archivedMissions.length} tracce nell’archivio HP.`
-        : 'Nessuna traccia su HP. Importa file JSON o sincronizza dal Rover in Registrazioni.');
+        : 'Nessuna traccia su HP. Controlla l’archivio in Registrazioni.');
       return Boolean(saved && selectedTrace?.filename === preferredFilename);
     } catch (error) {
       show('history-status', 'Archivio missioni HP non disponibile: ' + error.message);
@@ -570,6 +683,7 @@
     clearApproachPreview();
     selectedTrace = null;
     selectedSource = null;
+    guidanceView?.reset();
     editedPoints = null;
     undoTrace.length = redoTrace.length = 0;
     setTraceTool(null, 'Seleziona una traccia.');
@@ -638,7 +752,8 @@
   function ensureMap() {
     if (geoMap) return true;
     if (!window.L) {
-      show('map-status', 'Mappa non disponibile: controlla Internet. Puoi comunque importare un GeoJSON.');
+      show('map-status', shared ? 'Mappa non disponibile. Puoi scegliere un geofence già salvato su HP.'
+        : 'Mappa non disponibile: controlla Internet. Puoi comunque importare un GeoJSON.');
       return false;
     }
     geoMap = L.map('geo-map').setView([45.9055, 12.438], 18);
@@ -663,7 +778,8 @@
           if (layer) setFenceFromLayer(layer, 'Geofence modificato sulla mappa.');
         }
       });
-    } else show('map-status', 'Disegno sulla mappa non disponibile; puoi importare un GeoJSON.');
+    } else show('map-status', shared ? 'Disegno non disponibile. Scegli un geofence salvato su HP.'
+      : 'Disegno non disponibile. Puoi importare un GeoJSON.');
     return true;
   }
   function normalizeFence(value) {
@@ -977,50 +1093,25 @@
     renderTraceEdit();
   };
   $('trace-save').onclick = saveEditedTrace;
-  async function importSharedFiles(fileList) {
-    let archived = 0;
-    let failures = 0;
-    for (const file of fileList) {
-      if (!file.name.toLowerCase().endsWith('.json')) continue;
-      try {
-        if (file.size > 5_000_000) throw new Error('File oltre 5 MB');
-        await readHub(archiveUrl + '/import?' + new URLSearchParams({ filename: file.name }), {
-          method: 'POST', headers: {'Content-Type': 'application/json', 'X-Map-Action': 'import-mission'},
-          body: (await file.text()).replace(/^\uFEFF/, '')
-        });
-        archived++;
-      } catch (error) {
-        failures++;
-      }
-    }
-    await loadSharedMissions();
-    if (archived || failures) show('history-status', `${archived} file archiviati su HP · ${failures} importazioni non riuscite.`);
-  }
-
-  for (const id of ['pc-files', 'pc-folder']) {
-    $(id).onchange = async event => {
+  if (!shared) {
+    for (const id of ['pc-files', 'pc-folder']) $(id).onchange = async event => {
       const files = Array.from(event.target.files);
       event.target.value = '';
-      if (shared) {
-        $('pc-files').disabled = $('pc-folder').disabled = true;
-        try { await importSharedFiles(files); }
-        finally { $('pc-files').disabled = $('pc-folder').disabled = false; }
-      } else await addPcFiles(files);
+      await addPcFiles(files);
+    };
+    $('fence-file').onchange = async event => {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        if (file.size > 1_000_000) throw new Error('File troppo grande (massimo 1 MB)');
+        importedFence = normalizeFence(JSON.parse(await file.text()));
+        fenceOverride = true;
+        localFenceSource = `Geofence importato: ${file.name}`;
+        $('fence-name').value = importedFence.properties?.name || file.name.replace(/\.(geojson|json)$/i, '');
+        readSelectedFence();
+      } catch (error) { show('fence-status', `GeoJSON non leggibile: ${error.message}`); }
     };
   }
-  $('fence-file').onchange = async event => {
-    const file = event.target.files[0];
-    if (!file) return;
-    try {
-      if (file.size > 1_000_000) throw new Error('File troppo grande (massimo 1 MB)');
-      importedFence = normalizeFence(JSON.parse(await file.text()));
-      if (shared) setSharedFenceSelection();
-      fenceOverride = true;
-      localFenceSource = `Geofence importato: ${file.name}`;
-      $('fence-name').value = importedFence.properties?.name || file.name.replace(/\.(geojson|json)$/i, '');
-      readSelectedFence();
-    } catch (error) { show('fence-status', `GeoJSON non leggibile: ${error.message}`); }
-  };
   $('use-map-fence').onclick = () => {
     $('fence-file').value = '';
     if (shared) return loadSharedFences({ openSelected: true });
@@ -1030,13 +1121,15 @@
   };
   $('fence-draw').onclick = () => {
     if (editTool) setTraceTool(null, 'Strumento traccia disattivato.');
-    if (!ensureMap() || !geoMap.pm) return show('fence-status', 'Disegno non disponibile: importa un GeoJSON.');
+    if (!ensureMap() || !geoMap.pm) return show('fence-status', shared
+      ? 'Disegno non disponibile. Seleziona un geofence salvato.' : 'Disegno non disponibile. Importa un GeoJSON.');
     geoMap.pm.enableDraw('Polygon', {pathOptions: {color: '#f59e0b', weight: 4, fillOpacity: 0.15}});
     show('fence-status', 'Clicca sulla mappa per aggiungere vertici; clicca il primo per chiudere.');
   };
   $('fence-edit').onclick = () => {
     if (editTool) setTraceTool(null, 'Strumento traccia disattivato.');
-    if (!fenceLayers?.getLayers().length || !geoMap?.pm) return show('fence-status', 'Disegna o importa prima un geofence.');
+    if (!fenceLayers?.getLayers().length || !geoMap?.pm) return show('fence-status', shared
+      ? 'Apri un geofence salvato o disegnane uno.' : 'Disegna o importa prima un geofence.');
     geoMap.pm.toggleGlobalEditMode();
   };
   $('fence-clear').onclick = () => {
@@ -1044,7 +1137,8 @@
     fenceLayers?.clearLayers();
     importedFence = null;
     fenceOverride = true;
-    localFenceSource = 'Nessun geofence: disegna un poligono o importane uno.';
+    localFenceSource = shared ? 'Nessun geofence. Disegna un poligono o aprine uno salvato.'
+      : 'Nessun geofence. Disegna un poligono o importane uno.';
     applyFence(null, localFenceSource, false);
   };
   $('center-trace').onclick = () => {
@@ -1146,6 +1240,7 @@
           show('message', 'Collegamento interrotto. Ripeti la misura GNSS.');
           return;
         }
+        candidateRunSelection = {trace: previousTrace, fence: fenceSignature};
         markCheck('position-check', null, 'Verifica a bordo in corso');
         setControlState('preparing', 'Verifica di posa, sensori, profilo e geofence a bordo…');
         show('message', 'Validazione a bordo in corso…');
@@ -1208,25 +1303,79 @@
     show('replay-mode', 'Scegli una traccia e prepara il geofence. La validazione usa la posizione attuale del Rover.');
     $('replay-drive').hidden = false;
     if (canControl) {
+      if (window.ReplayGuidanceView) {
+        $('guidance-panel').hidden = false;
+        guidanceView = new window.ReplayGuidanceView($('guidance-canvas'), $('guidance-status'), $('guidance-metrics'));
+        geoMap?.invalidateSize();
+      }
+      $('replay-manual').hidden = false;
+      $('manual-connect').onclick = async () => {
+        if (manualConnecting || controlSocket?.readyState === WebSocket.OPEN) return;
+        manualConnecting = true;
+        show('manual-status', 'Connessione al Rover…');
+        refreshReady();
+        try {
+          await connectControl();
+        } catch (error) {
+          show('manual-status', error.message);
+        } finally {
+          manualConnecting = false;
+          refreshReady();
+        }
+      };
+      for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
+        button.onpointerdown = event => {
+          if (event.button !== 0 || button.disabled || manualBusy) return;
+          event.preventDefault();
+          button.setPointerCapture(event.pointerId);
+          startManual(button.dataset.drive);
+        };
+        button.onpointerup = button.onpointercancel = button.onlostpointercapture = () => {
+          if (manualRequested === button.dataset.drive) stopManual();
+        };
+        button.onkeydown = event => {
+          if (event.key !== ' ' && event.key !== 'Enter') return;
+          event.preventDefault();
+          if (!event.repeat && !button.disabled) startManual(button.dataset.drive);
+        };
+        button.onkeyup = event => {
+          if ((event.key === ' ' || event.key === 'Enter') && manualRequested === button.dataset.drive) stopManual();
+        };
+        button.onblur = () => {
+          if (manualRequested === button.dataset.drive) stopManual();
+        };
+      }
+      $('manual-stop').onclick = stopManual;
       $('replay-start').onclick = () => {
         if (controlState !== 'ready' || runRequested || document.hidden || !document.hasFocus()) return;
         runRequested = true;
         setControlState('ready', 'Avvio richiesto…');
       };
-      function stopOnFocusLoss() {
-        if (runRequested) stopReplay('Arresto richiesto. La pagina ha perso il primo piano.');
-      }
+      $('replay-resume').onclick = () => {
+        if ($('replay-resume').disabled || document.hidden || !document.hasFocus()) return;
+        if (!sendControl('resume')) {
+          resumeAvailable = false;
+          setControlState('idle', 'Collegamento interrotto.');
+          return;
+        }
+        runRequested = true;
+        setControlState('preparing', 'Verifica della posa ferma e del raccordo di ripresa…');
+        show('message', 'Verifica della ripresa in corso…');
+      };
       $('replay-stop').onclick = () => stopReplay();
-      window.addEventListener('keydown', event => { if (event.code === 'Escape') stopReplay(); });
-      window.addEventListener('blur', stopOnFocusLoss);
+      window.addEventListener('keydown', event => {
+        if (event.code === 'Escape') {
+          stopManual();
+          stopReplay();
+        }
+      });
+      window.addEventListener('blur', stopManual);
       window.addEventListener('pagehide', () => { runRequested = false; controlSocket?.close(); });
-      document.addEventListener('visibilitychange', () => { if (document.hidden) stopOnFocusLoss(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) stopManual(); });
     } else {
       show('replay-drive-status', 'Controllo Rover via Tailscale indisponibile su questo indirizzo.');
       show('replay-actuation', 'Solo anteprima');
     }
-    show('replay-import-label', 'Importa tracce JSON nell’archivio HP');
-    show('replay-import-note', 'I file selezionati vengono salvati su HP e rimangono disponibili dopo aver chiuso la pagina.');
     show('refresh', 'Aggiorna archivio HP');
     show('load', 'Valida con la posizione attuale del Rover');
     show('use-map-fence', 'Carica un’area della Mappa Live');
@@ -1236,6 +1385,7 @@
     loadSharedMissions();
     loadSharedFences({ openSelected: true });
   } else {
+    $('local-trace-import').hidden = $('local-fence-import').hidden = false;
     show('replay-actuation', 'Solo anteprima');
     readSelectedFence();
     connect();

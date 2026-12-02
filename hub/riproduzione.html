@@ -10,7 +10,7 @@
   <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.min.js"></script>
   <style>
     :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1220;color:#e5edf8}
-    body{max-width:1040px;margin:0 auto;padding:20px;line-height:1.45}
+    body{max-width:1200px;margin:0 auto;padding:20px;line-height:1.45}
     nav{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:24px}a{color:#7dd3fc}
     h1{margin-bottom:4px}h2{font-size:1.12rem;margin-top:0}
     .muted{color:#a4b2c6}.panel{background:#142033;border:1px solid #30435c;border-radius:12px;padding:18px;margin:16px 0}
@@ -19,11 +19,22 @@
     button{background:#2563eb;color:white;border:0;cursor:pointer;margin:12px 8px 0 0}
     button.secondary{background:#34465e}button:disabled{opacity:.5;cursor:not-allowed}
     #replay-stop{background:#b91c1c}
+    .manual-directions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:320px}
+    .manual-directions button{margin:0;touch-action:none;user-select:none}
+    .manual-directions .manual-forward{grid-column:2}
+    .manual-directions .manual-left{grid-column:1}
     .badge{display:inline-block;border-radius:6px;padding:4px 9px;background:#374151}
     .error{color:#fda4af}.ok{color:#86efac}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
     dt{color:#a4b2c6}dd{margin:0;overflow-wrap:anywhere}
     #history{width:100%;min-height:190px}#trace-title:empty{display:none}
-    #geo-map{height:420px;border:1px solid #30435c;border-radius:8px;margin:12px 0}
+    #geo-map{height:420px;border:1px solid #30435c;border-radius:8px}
+    .map-views{display:grid;grid-template-columns:minmax(0,1.56fr) minmax(0,1fr);gap:14px;margin:12px 0}
+    .map-views:has(#guidance-panel[hidden]){grid-template-columns:minmax(0,1fr)}
+    .guidance-panel{min-width:0;background:#0d192a;border:1px solid #30435c;border-radius:8px;overflow:hidden}
+    .guidance-panel h3{margin:12px 14px 0;font-size:1rem}
+    .guidance-panel p{margin:5px 14px 10px;font-size:.86rem}
+    #guidance-canvas{display:block;width:100%;height:330px}
+    @media (max-width:800px){.map-views{grid-template-columns:minmax(0,1fr)}}
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.grid>*{min-width:0}
   </style>
   <script src="runtime-config.js"></script>
@@ -41,13 +52,15 @@
     <span id="connection" class="badge">Non connesso</span>
     <p class="muted">Se hai aperto questa pagina con <code>file:///</code>, indica qui l’indirizzo del Rover. Puoi anche aprire <a id="rover-page" href="#">la pagina servita dal Rover</a> per condividere automaticamente il geofence selezionato nella Mappa.</p>
     </div>
-    <div class="grid">
-      <div><label id="replay-import-label" for="pc-files">Tracce dal PC (più file JSON)</label><input id="pc-files" type="file" accept=".json,application/json" multiple></div>
-      <div><label for="pc-folder">Oppure scegli una cartella del PC</label><input id="pc-folder" type="file" webkitdirectory multiple></div>
+    <div id="local-trace-import" hidden>
+      <div class="grid">
+        <div><label for="pc-files">Tracce dal PC (più file JSON)</label><input id="pc-files" type="file" accept=".json,application/json" multiple></div>
+        <div><label for="pc-folder">Oppure scegli una cartella del PC</label><input id="pc-folder" type="file" webkitdirectory multiple></div>
+      </div>
+      <p class="muted">I file selezionati restano nel browser durante la consultazione.</p>
     </div>
-    <p id="replay-import-note" class="muted">Il browser legge solo i file che scegli tu. Le tracce del PC non vengono caricate o salvate sul Rover quando le visualizzi.</p>
     <label for="history">Registrazioni disponibili</label>
-    <select id="history" size="8"><option value="">Collega il Rover o scegli file dal PC.</option></select>
+    <select id="history" size="8"><option value="">Caricamento delle registrazioni…</option></select>
     <button id="refresh" class="secondary" type="button">Aggiorna storico Rover</button>
     <p id="history-status" class="muted">In attesa delle registrazioni.</p>
     <p id="trace-title" class="muted" role="status"></p>
@@ -73,16 +86,25 @@
       <button id="trace-save" type="button">Salva copia</button>
       <p id="trace-editor-status" role="status">Seleziona una traccia.</p>
     </fieldset>
-    <div id="geo-map"></div>
-    <p id="map-status" class="muted">La mappa satellitare richiede Internet. Il file GeoJSON resta utilizzabile anche se la mappa non si carica.</p>
+    <div class="map-views">
+      <div id="geo-map"></div>
+      <aside class="guidance-panel" id="guidance-panel" hidden aria-labelledby="guidance-heading">
+        <h3 id="guidance-heading">Vista di guida</h3>
+        <p id="guidance-status" class="muted" role="status">In attesa della riproduzione</p>
+        <canvas id="guidance-canvas" aria-label="Vista ravvicinata del Rover, traccia azzurra e direzione richiesta in giallo"></canvas>
+        <p id="guidance-metrics" class="muted"></p>
+      </aside>
+    </div>
+    <p id="map-status" class="muted">La mappa satellitare richiede Internet.</p>
     <button id="fence-draw" type="button">Disegna poligono</button>
     <button id="fence-edit" class="secondary" type="button">Modifica vertici</button>
     <button id="fence-clear" class="secondary" type="button">Rimuovi poligono</button>
     <button id="center-trace" class="secondary" type="button">Centra traccia</button>
     <p class="muted">Per chiudere il disegno, clicca il primo vertice. Dopo la modifica, premi di nuovo “Modifica vertici”.</p>
-    <label for="fence-file">Importa un file <code>.geojson</code> o <code>.json</code> con un singolo poligono</label>
-    <input id="fence-file" type="file" accept=".json,.geojson,application/geo+json">
-    <p class="muted">Non devi caricare alcun file se disegni il geofence qui. Per importarne uno, usa un file salvato in <code>Geofencing</code> oppure il GeoJSON esportato dalla pagina <a href="vigneto.html">Vigneto</a>.</p>
+    <div id="local-fence-import" hidden>
+      <label for="fence-file">Importa un file <code>.geojson</code> o <code>.json</code> con un singolo poligono</label>
+      <input id="fence-file" type="file" accept=".json,.geojson,application/geo+json">
+    </div>
     <button id="use-map-fence" class="secondary" type="button">Usa il geofence selezionato in Mappa Live</button>
     <label for="fence-name">Nome del geofence da salvare</label>
     <input id="fence-name" type="text" maxlength="64" value="Geofence_1">
@@ -104,16 +126,31 @@
   </section>
   <section id="replay-heading-calibration" class="panel" hidden>
     <h2>Calibra orientamento</h2>
-    <p>Apri Autopilota in un’altra scheda. Avvia la misura qui, poi guida il Rover in avanti in linea retta per 10 secondi.</p>
+    <p>Avvia la misura, poi guida il Rover in avanti in linea retta per 10 secondi.</p>
     <button id="measure-heading" type="button">Misura orientamento GNSS</button>
     <span id="orientation-check" class="muted" role="status">○ Da misurare</span>
     <p id="heading-measurement-status" role="status">In attesa.</p>
+    <fieldset id="replay-manual" hidden>
+      <legend>Comandi manuali</legend>
+      <button id="manual-connect" class="secondary" type="button">Collega Rover</button>
+      <p>Tieni premuta una direzione. Rilascia per fermarti.</p>
+      <div class="manual-directions" id="manual-directions">
+        <button class="manual-forward" type="button" data-drive="forward" disabled>Avanti</button>
+        <button class="manual-left" type="button" data-drive="left" disabled>Sinistra</button>
+        <button type="button" data-drive="reverse" disabled>Indietro</button>
+        <button type="button" data-drive="right" disabled>Destra</button>
+      </div>
+      <button id="manual-stop" type="button" class="secondary" disabled>STOP manuale</button>
+      <p id="manual-status" role="status">Rover scollegato.</p>
+    </fieldset>
   </section>
   <section id="replay-drive" class="panel" hidden>
     <h2>Riproduzione supervisionata</h2>
-    <p>Usa un’area libera, con apparato di taglio scollegato e arresto fisico a portata di mano. Premi Avvia per partire e STOP per fermarti. Tieni questa scheda in primo piano.</p>
+    <p>Usa un’area libera, con apparato di taglio scollegato e arresto fisico a portata di mano. Premi Avvia per partire e STOP per fermarti. Lascia aperta la pagina durante la corsa.</p>
     <button id="replay-start" type="button" disabled>Avvia riproduzione</button>
+    <button id="replay-resume" type="button" class="secondary" disabled>Riprendi traccia</button>
     <button id="replay-stop" type="button" disabled>STOP</button>
+    <p id="replay-interruptions" class="error" role="alert" hidden></p>
     <p id="replay-drive-status" role="status">Misura l’orientamento e valida con la posizione attuale del Rover.</p>
     <dl id="replay-checks" aria-label="Controlli di avvio">
       <dt>Collegamento Rover</dt><dd id="check-link">○ In attesa</dd>
@@ -147,6 +184,7 @@
     <p id="rover-disconnect-detail"></p>
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
-  <script src="riproduzione.js?v=6"></script>
+  <script src="guidance-view.js?v=1"></script>
+  <script src="riproduzione.js?v=12"></script>
 </body>
 </html>
