@@ -285,7 +285,7 @@
                 <button data-motor-step="s" type="button" class="dpad-btn py-2 text-xs">▼ S</button>
                 <div></div>
             </div>
-            <div class="text-[9px] text-slate-400 text-center">Tieni premuto per 0,3 s: <b>W/A/S/D</b> · <b>1/2</b> · <b>SPAZIO</b> ferma subito</div>
+            <div class="text-[9px] text-slate-400 text-center">Un tocco cambia il gradino: <b>W/A/S/D</b> · <b>1/2</b> · <b>SPAZIO</b> ferma subito</div>
             <div class="border-t border-slate-800 pt-1 text-center font-mono">
                 <div class="flex justify-between text-[9px]">
                     <span class="text-slate-400">INPUT → ROVER (STIMA):</span>
@@ -546,6 +546,11 @@
                         pendingCommands.delete(data.command_id);
 
                         if (data.command_id === latestCommandId) {
+                            if (data.accepted === false) {
+                                document.getElementById('command-latency').innerText = 'IN ATTESA';
+                                document.getElementById('command-latency-detail').innerText = data.detail;
+                                return;
+                            }
                             const rttMs = performance.now() - pending.sentAt;
                             const roverMs = Math.max(0, Number(data.server_process_ms) || 0);
                             const oneWayEstimateMs = Math.max(0, (rttMs - roverMs) / 2);
@@ -705,7 +710,6 @@
             };
 
             ws.onclose = () => {
-                cancelMotorHold();
                 dot.className = "w-2 h-2 rounded-full bg-red-500";
                 statusTxt.innerText = "OFFLINE";
                 statusTxt.className = "text-[10px] font-bold text-red-400";
@@ -721,42 +725,20 @@
         }, 800);
 
         // --- COMANDI MOTORI ---
-        let motorHold = null;
-        const MOTOR_CONFIRM_MS = 300;
         const motorKeys = {w: 'w', arrowup: 'w', s: 's', arrowdown: 's',
             a: 'a', arrowleft: 'a', d: 'd', arrowright: 'd', 1: '1', 2: '2'};
-
-        function cancelMotorHold(input) {
-            if (!motorHold || (input !== undefined && motorHold.input !== input)) return;
-            clearTimeout(motorHold.timer);
-            motorHold = null;
-        }
-
-        function confirmMotorHold(cmd, input) {
-            cancelMotorHold();
-            if (ws?.readyState !== WebSocket.OPEN || document.hidden || !document.hasFocus()) return;
-            const socket = ws;
-            motorHold = {input, timer: setTimeout(() => {
-                motorHold = null;
-                if (ws === socket && !document.hidden && document.hasFocus()) sendMotorCmd(cmd);
-            }, MOTOR_CONFIRM_MS)};
-        }
 
         for (const button of document.querySelectorAll('[data-motor-step]')) {
             button.addEventListener('pointerdown', event => {
                 if (!event.isPrimary || event.button !== 0) return;
                 event.preventDefault();
-                button.setPointerCapture(event.pointerId);
-                confirmMotorHold(button.dataset.motorStep, event.pointerId);
+                sendMotorCmd(button.dataset.motorStep);
             });
-            for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-                button.addEventListener(type, event => cancelMotorHold(event.pointerId));
-            }
         }
 
         function sendMotorCmd(cmd) {
             if (document.activeElement) document.activeElement.blur();
-            if (ws && ws.readyState === WebSocket.OPEN) {
+            if (ws?.readyState === WebSocket.OPEN && !document.hidden && document.hasFocus()) {
                 sendTrackedCommand({ type: "motor_step", cmd: cmd, speed: activeSpeed }, cmd.toUpperCase());
             }
         }
@@ -782,7 +764,6 @@
         }
 
         function triggerStop() {
-            cancelMotorHold();
             if (document.activeElement) document.activeElement.blur();
             if (ws && ws.readyState === WebSocket.OPEN) {
                 sendTrackedCommand({ type: "stop" }, 'STOP');
@@ -827,13 +808,7 @@
                 : Object.hasOwn(motorKeys, key) ? motorKeys[key] : null;
             if (!cmd || e.ctrlKey || e.altKey || e.metaKey) return;
             e.preventDefault();
-            if (!e.repeat) confirmMotorHold(cmd, e.code);
-        });
-        window.addEventListener('keyup', e => cancelMotorHold(e.code));
-        window.addEventListener('blur', () => cancelMotorHold());
-        document.addEventListener('visibilitychange', () => { if (document.hidden) cancelMotorHold(); });
-        document.addEventListener('focusin', e => {
-            if (e.target.isContentEditable || e.target.matches('input, textarea, select')) cancelMotorHold();
+            if (!e.repeat) sendMotorCmd(cmd);
         });
 
         function toggleDryRun() {

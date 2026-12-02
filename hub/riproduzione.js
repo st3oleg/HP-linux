@@ -58,6 +58,11 @@
   let manualBusy = false;
   let manualRequested = null;
   let manualKey = null;
+  let stepSocket = null;
+  let stepBusy = false;
+  let stepConfirmed = false;
+  let stepId = 0;
+  const manualSteps = {forward: 'w', left: 'a', reverse: 's', right: 'd'};
   let guidanceView = null;
   let measurementTimer = null;
   let calibrationTimer = null;
@@ -101,23 +106,25 @@
     $('trace-redo').disabled = !editable || !redoTrace.length;
     $('trace-save').disabled = !editable || !undoTrace.length;
     $('replay-resume').disabled = !canControl || controlState !== 'idle' || !resumeAvailable
-      || manualBusy || deletingTrace || undoTrace.length > 0
+      || manualBusy || stepBusy || deletingTrace || undoTrace.length > 0
       || runSelection?.trace !== selectedTrace || runSelection?.fence !== fenceSignature;
-    if (manualBusy || manualConnecting || deletingTrace) $('load').disabled = true;
-    $('measure-heading').disabled = manualBusy || manualConnecting || deletingTrace
+    if (manualBusy || stepBusy || manualConnecting || deletingTrace) $('load').disabled = true;
+    $('measure-heading').disabled = manualBusy || stepBusy || manualConnecting || deletingTrace
       || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState);
     const connected = controlSocket?.readyState === WebSocket.OPEN;
-    $('manual-connect').disabled = manualConnecting || connected || controlState !== 'idle';
-    const manualReady = canControl && connected && manualSupported && ['idle', 'measuring'].includes(controlState);
+    const stepsConnected = stepSocket?.readyState === WebSocket.OPEN;
+    $('manual-connect').disabled = manualConnecting || (connected && stepsConnected) || controlState !== 'idle';
+    const manualReady = canControl && connected && manualSupported && (controlState === 'measuring'
+      || (controlState === 'idle' && stepsConnected));
     for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
       button.disabled = !manualReady || (manualBusy && button.dataset.drive !== manualRequested)
         || (controlState === 'measuring' && button.dataset.drive !== 'forward');
     }
-    $('manual-stop').disabled = !manualBusy;
+    $('manual-stop').disabled = !manualBusy && !stepBusy;
     $('history').disabled = savingTrace || deletingTrace;
     $('refresh').disabled = deletingTrace;
     $('delete-trace').disabled = !shared || !$('history').value || savingTrace || deletingTrace || validating
-      || manualBusy || controlState !== 'idle';
+      || manualBusy || stepBusy || controlState !== 'idle';
   }
 
   function connect() {
@@ -293,23 +300,75 @@
     if (!sendControl('manual_arm', {direction})) return;
     manualRequested = direction;
     manualBusy = true;
-    if (controlState === 'idle') {
-      calibratedOnRover = false;
-      markCheck('orientation-check', null, 'Ripeti la misura dopo la guida manuale');
-      markCheck('check-orientation', null, 'Ripeti la misura dopo la guida manuale');
-    }
     show('manual-status', 'Comando manuale in corso.');
     refreshReady();
     return true;
   }
 
   function stopManual() {
+    if (stepBusy && stepSocket?.readyState === WebSocket.OPEN) {
+      stepConfirmed = false;
+      stepSocket.send(JSON.stringify({type: 'stop', command_id: ++stepId}));
+      show('manual-status', 'Arresto manuale richiesto.');
+    }
     manualKey = null;
     if (!manualRequested) return;
     manualRequested = null;
     sendControl('manual_stop');
     show('manual-status', 'Arresto manuale richiesto.');
     refreshReady();
+  }
+
+  function sendManualStep(direction) {
+    if (controlState !== 'idle' || stepSocket?.readyState !== WebSocket.OPEN
+        || document.hidden || !document.hasFocus()) return;
+    stepBusy = true;
+    stepConfirmed = false;
+    stepSocket.send(JSON.stringify({type: 'motor_step', cmd: manualSteps[direction], command_id: ++stepId}));
+    calibratedOnRover = false;
+    markCheck('orientation-check', null, 'Ripeti la misura dopo la guida manuale');
+    markCheck('check-orientation', null, 'Ripeti la misura dopo la guida manuale');
+    show('manual-status', 'Gradino richiesto al Rover…');
+    refreshReady();
+  }
+
+  function connectManualSteps(url) {
+    if (stepSocket) return;
+    const socket = stepSocket = new WebSocket(url);
+    const timeout = setTimeout(() => socket.close(), 4000);
+    const heartbeat = setInterval(() => {
+      if (stepBusy && document.hasFocus() && !document.hidden && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({type: 'heartbeat'}));
+      }
+    }, 400);
+    socket.onopen = () => {
+      clearTimeout(timeout);
+      refreshReady();
+    };
+    socket.onclose = () => {
+      clearTimeout(timeout);
+      clearInterval(heartbeat);
+      stepSocket = null;
+      stepBusy = stepConfirmed = false;
+      if (controlSocket?.readyState === WebSocket.OPEN) show('manual-status', 'Comandi manuali scollegati. Premi Collega Rover.');
+      refreshReady();
+    };
+    socket.onmessage = event => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'command_ack' && data.command_id === stepId && stepBusy) {
+        stepConfirmed = data.accepted !== false;
+        if (!stepConfirmed) {
+          stepBusy = false;
+          show('manual-status', data.detail);
+          refreshReady();
+        }
+      } else if (data.type === 'telemetry' && stepBusy && stepConfirmed && data.motors) {
+        const {left_pct, right_pct, driver_left_pct, driver_right_pct} = data.motors;
+        stepBusy = Boolean(left_pct || right_pct || driver_left_pct || driver_right_pct);
+        show('manual-status', stepBusy ? `Impostato SX ${left_pct}% · DX ${right_pct}%` : 'Comandi motore a zero.');
+        refreshReady();
+      }
+    };
   }
 
   function cancelRoverLinkWarning() {
@@ -352,6 +411,7 @@
       socket.onopen = () => {
         clearTimeout(timeout);
         if (socket.protocol === replayProtocol) {
+          connectManualSteps(socket.url);
           acknowledgeRoverTraffic();
           markCheck('check-link', true, 'Collegato via Tailscale');
           refreshReady();
@@ -363,6 +423,7 @@
         }
       };
       socket.onclose = () => {
+        stepSocket?.close();
         if (['running', 'stopping'].includes(controlState)) guidanceView?.update(null, 'Collegamento interrotto');
         clearTimeout(timeout);
         clearTimeout(measurementTimer);
@@ -528,7 +589,7 @@
   }
 
   async function measureForReplay() {
-    if (manualBusy || manualConnecting) return;
+    if (manualBusy || stepBusy || manualConnecting) return;
     if (['connecting', 'measuring', 'settling', 'stopping'].includes(controlState)) return;
     if (['preparing', 'ready', 'running'].includes(controlState)) {
       stopReplay('Arresto richiesto. Attendi prima di ripetere la misura.');
@@ -1568,7 +1629,11 @@
         setupGuidanceWidget();
       }
       $('manual-connect').onclick = async () => {
-        if (manualConnecting || controlSocket?.readyState === WebSocket.OPEN) return;
+        if (manualConnecting) return;
+        if (controlSocket?.readyState === WebSocket.OPEN) {
+          connectManualSteps(controlSocket.url);
+          return;
+        }
         manualConnecting = true;
         show('manual-status', 'Connessione al Rover…');
         refreshReady();
@@ -1585,12 +1650,17 @@
         .map(button => [button.dataset.drive, button]));
       const manualDirections = {w: 'forward', a: 'left', s: 'reverse', d: 'right'};
       const editing = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+      function pressManual(direction) {
+        if (controlState === 'measuring') return startManual(direction);
+        if (controlState === 'idle') sendManualStep(direction);
+        return false;
+      }
       for (const button of Object.values(directionButtons)) {
         button.onpointerdown = event => {
-          if (event.button !== 0 || button.disabled || manualBusy) return;
+          if (!event.isPrimary || event.button !== 0 || button.disabled) return;
           event.preventDefault();
           button.setPointerCapture(event.pointerId);
-          startManual(button.dataset.drive);
+          pressManual(button.dataset.drive);
         };
         button.onpointerup = button.onpointercancel = button.onlostpointercapture = () => {
           if (manualRequested === button.dataset.drive) stopManual();
@@ -1598,7 +1668,7 @@
         button.onkeydown = event => {
           if (event.key !== 'Enter') return;
           event.preventDefault();
-          if (!event.repeat && !button.disabled) startManual(button.dataset.drive);
+          if (!event.repeat && !button.disabled) pressManual(button.dataset.drive);
         };
         button.onkeyup = event => {
           if (event.key === 'Enter' && manualRequested === button.dataset.drive) stopManual();
@@ -1638,14 +1708,14 @@
           const direction = manualDirections[key];
           if (!directionButtons[direction].disabled) {
             event.preventDefault();
-            if (!event.repeat && startManual(direction)) manualKey = event.code;
+            if (!event.repeat && pressManual(direction)) manualKey = event.code;
           }
           return;
         }
         if (event.code !== 'Space') return;
         const replayActive = runRequested || controlState === 'running';
         const replayButton = event.target.closest('#manual-directions button, #replay-start, #replay-resume');
-        if (replayActive || manualBusy || pauseRequested || replayButton) event.preventDefault();
+        if (replayActive || manualBusy || stepBusy || pauseRequested || replayButton) event.preventDefault();
         if (event.repeat) return;
         stopManual();
         if (!replayActive) return;
@@ -1656,10 +1726,11 @@
         if (event.code === manualKey) stopManual();
       });
       window.addEventListener('focusin', event => {
-        if (manualKey && event.target.closest(editing)) stopManual();
+        if (!event.target.closest(editing)) return;
+        if (manualKey) stopManual();
       });
       window.addEventListener('blur', stopManual);
-      window.addEventListener('pagehide', () => { runRequested = false; controlSocket?.close(); });
+      window.addEventListener('pagehide', () => { runRequested = false; stepSocket?.close(); controlSocket?.close(); });
       document.addEventListener('visibilitychange', () => { if (document.hidden) stopManual(); });
     } else {
       show('replay-drive-status', 'Controllo Rover via Tailscale indisponibile su questo indirizzo.');
