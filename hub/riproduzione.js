@@ -62,7 +62,7 @@
   let measurementTimer = null;
   let calibrationTimer = null;
   let calibratedOnRover = false;
-  const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'imu', 'alignment'];
+  const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'alignment'];
 
   function stored(key) { try { return localStorage.getItem(key); } catch { return null; } }
   function store(key, value) { try { localStorage.setItem(key, value); } catch { /* file:// may have opaque storage */ } }
@@ -240,7 +240,10 @@
       if (checks[name]) markCheck('check-' + name, checks[name].ok, checks[name].detail);
     }
     if (checks.position) markCheck('position-check', checks.position.ok, checks.position.detail);
-    if (checks.orientation) markCheck('orientation-check', checks.orientation.ok, checks.orientation.detail);
+    if (checks.orientation) {
+      markCheck('orientation-check', checks.orientation.ok, checks.orientation.detail);
+      markCheck('check-orientation', checks.orientation.ok, checks.orientation.detail);
+    }
   }
 
   function renderGuidance(preview) {
@@ -290,6 +293,11 @@
     if (!sendControl('manual_arm', {direction})) return;
     manualRequested = direction;
     manualBusy = true;
+    if (controlState === 'idle') {
+      calibratedOnRover = false;
+      markCheck('orientation-check', null, 'Ripeti la misura dopo la guida manuale');
+      markCheck('check-orientation', null, 'Ripeti la misura dopo la guida manuale');
+    }
     show('manual-status', 'Comando manuale in corso.');
     refreshReady();
     return true;
@@ -445,6 +453,7 @@
           headingMeasurement = data.calibration;
           calibratedOnRover = true;
           markCheck('orientation-check', true, 'Orientamento acquisito a Rover fermo');
+          markCheck('check-orientation', true, 'Direzione GNSS misurata');
           show('heading-measurement-status', `Orientamento acquisito a bordo · ${headingMeasurement.heading_deg.toFixed(1)}° da nord.`);
           clearTimeout(calibrationTimer);
           calibrationTimer = setTimeout(() => {

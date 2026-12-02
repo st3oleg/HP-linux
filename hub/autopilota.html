@@ -40,6 +40,7 @@
             justify-content: center;
             border-radius: 8px;
             user-select: none;
+            touch-action: none;
             transition: all 0.1s;
         }
         .dpad-btn:active {
@@ -274,17 +275,17 @@
 
             <!-- D-Pad Pulsanti Touch / Click -->
             <div class="grid grid-cols-3 gap-1.5 pt-1 mt-1 border-t border-slate-800">
-                <button onclick="sendMotorCmd('1')" class="dpad-btn py-1 text-[10px] text-sky-300">1: SX</button>
-                <button onclick="sendMotorCmd('w')" class="dpad-btn py-2 text-xs">▲ W</button>
-                <button onclick="sendMotorCmd('2')" class="dpad-btn py-1 text-[10px] text-sky-300">2: DX</button>
-                <button onclick="sendMotorCmd('a')" class="dpad-btn py-2 text-xs">◄ A</button>
+                <button data-motor-step="1" type="button" class="dpad-btn py-1 text-[10px] text-sky-300">1: SX</button>
+                <button data-motor-step="w" type="button" class="dpad-btn py-2 text-xs">▲ W</button>
+                <button data-motor-step="2" type="button" class="dpad-btn py-1 text-[10px] text-sky-300">2: DX</button>
+                <button data-motor-step="a" type="button" class="dpad-btn py-2 text-xs">◄ A</button>
                 <button onclick="triggerStop()" class="dpad-btn py-2 text-xs bg-red-600 hover:bg-red-500 border-red-400 text-white font-black shadow-lg">STOP</button>
-                <button onclick="sendMotorCmd('d')" class="dpad-btn py-2 text-xs">► D</button>
+                <button data-motor-step="d" type="button" class="dpad-btn py-2 text-xs">► D</button>
                 <div></div>
-                <button onclick="sendMotorCmd('s')" class="dpad-btn py-2 text-xs">▼ S</button>
+                <button data-motor-step="s" type="button" class="dpad-btn py-2 text-xs">▼ S</button>
                 <div></div>
             </div>
-            <div class="text-[9px] text-slate-400 text-center">Tasti: <b>W/A/S/D</b> | <b>1/2</b> (singolo) | <b>SPAZIO</b>: STOP</div>
+            <div class="text-[9px] text-slate-400 text-center">Tieni premuto per 0,3 s: <b>W/A/S/D</b> · <b>1/2</b> · <b>SPAZIO</b> ferma subito</div>
             <div class="border-t border-slate-800 pt-1 text-center font-mono">
                 <div class="flex justify-between text-[9px]">
                     <span class="text-slate-400">INPUT → ROVER (STIMA):</span>
@@ -550,7 +551,7 @@
                             const oneWayEstimateMs = Math.max(0, (rttMs - roverMs) / 2);
                             document.getElementById('command-latency').innerText = `${oneWayEstimateMs.toFixed(0)} ms`;
                             document.getElementById('command-latency-detail').innerText =
-                                `andata stimata · RTT ${rttMs.toFixed(0)} ms · rover ${roverMs.toFixed(2)} ms · ${data.actuator_active ? 'driver chiamato' : 'dry-run/no driver'}`;
+                                `andata stimata · RTT ${rttMs.toFixed(0)} ms · rover ${roverMs.toFixed(2)} ms · ${data.ramping ? 'rampa pianificata' : data.actuator_active ? 'comando ricevuto' : 'dry-run/no driver'}`;
                         }
                     }
                     else if (data.type === "telemetry") {
@@ -704,6 +705,7 @@
             };
 
             ws.onclose = () => {
+                cancelMotorHold();
                 dot.className = "w-2 h-2 rounded-full bg-red-500";
                 statusTxt.innerText = "OFFLINE";
                 statusTxt.className = "text-[10px] font-bold text-red-400";
@@ -719,6 +721,39 @@
         }, 800);
 
         // --- COMANDI MOTORI ---
+        let motorHold = null;
+        const MOTOR_CONFIRM_MS = 300;
+        const motorKeys = {w: 'w', arrowup: 'w', s: 's', arrowdown: 's',
+            a: 'a', arrowleft: 'a', d: 'd', arrowright: 'd', 1: '1', 2: '2'};
+
+        function cancelMotorHold(input) {
+            if (!motorHold || (input !== undefined && motorHold.input !== input)) return;
+            clearTimeout(motorHold.timer);
+            motorHold = null;
+        }
+
+        function confirmMotorHold(cmd, input) {
+            cancelMotorHold();
+            if (ws?.readyState !== WebSocket.OPEN || document.hidden || !document.hasFocus()) return;
+            const socket = ws;
+            motorHold = {input, timer: setTimeout(() => {
+                motorHold = null;
+                if (ws === socket && !document.hidden && document.hasFocus()) sendMotorCmd(cmd);
+            }, MOTOR_CONFIRM_MS)};
+        }
+
+        for (const button of document.querySelectorAll('[data-motor-step]')) {
+            button.addEventListener('pointerdown', event => {
+                if (!event.isPrimary || event.button !== 0) return;
+                event.preventDefault();
+                button.setPointerCapture(event.pointerId);
+                confirmMotorHold(button.dataset.motorStep, event.pointerId);
+            });
+            for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+                button.addEventListener(type, event => cancelMotorHold(event.pointerId));
+            }
+        }
+
         function sendMotorCmd(cmd) {
             if (document.activeElement) document.activeElement.blur();
             if (ws && ws.readyState === WebSocket.OPEN) {
@@ -747,6 +782,7 @@
         }
 
         function triggerStop() {
+            cancelMotorHold();
             if (document.activeElement) document.activeElement.blur();
             if (ws && ws.readyState === WebSocket.OPEN) {
                 sendTrackedCommand({ type: "stop" }, 'STOP');
@@ -773,23 +809,31 @@
         }
 
         window.addEventListener('keydown', (e) => {
-            if (e.repeat) return;
             const key = e.key.toLowerCase();
             const active = document.activeElement;
             // Non inviare comandi di guida mentre l'utente scrive o interagisce
             // con un controllo della pagina (input, textarea, select o editor).
-            if (active && (
+            if (e.isComposing || (active && (
                 active.isContentEditable ||
                 ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)
-            )) return;
+            ))) return;
 
-            if (key === 'w' || key === 'arrowup') { e.preventDefault(); sendMotorCmd('w'); }
-            else if (key === 's' || key === 'arrowdown') { e.preventDefault(); sendMotorCmd('s'); }
-            else if (key === 'a' || key === 'arrowleft') { e.preventDefault(); sendMotorCmd('a'); }
-            else if (key === 'd' || key === 'arrowright') { e.preventDefault(); sendMotorCmd('d'); }
-            else if (key === '1') { e.preventDefault(); sendMotorCmd('1'); }
-            else if (key === '2') { e.preventDefault(); sendMotorCmd('2'); }
-            else if (key === ' ') { e.preventDefault(); triggerStop(); }
+            if (key === ' ') {
+                e.preventDefault();
+                if (!e.repeat) triggerStop();
+                return;
+            }
+            const cmd = key === 'enter' ? active?.dataset.motorStep
+                : Object.hasOwn(motorKeys, key) ? motorKeys[key] : null;
+            if (!cmd || e.ctrlKey || e.altKey || e.metaKey) return;
+            e.preventDefault();
+            if (!e.repeat) confirmMotorHold(cmd, e.code);
+        });
+        window.addEventListener('keyup', e => cancelMotorHold(e.code));
+        window.addEventListener('blur', () => cancelMotorHold());
+        document.addEventListener('visibilitychange', () => { if (document.hidden) cancelMotorHold(); });
+        document.addEventListener('focusin', e => {
+            if (e.target.isContentEditable || e.target.matches('input, textarea, select')) cancelMotorHold();
         });
 
         function toggleDryRun() {
