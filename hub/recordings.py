@@ -133,6 +133,7 @@ def register_recordings(app, here, devices, connect):
             return jsonify(error="rover_unavailable"), 502
         return jsonify(result)
 
+    @app.get("/gestione.html")
     @app.get("/riproduzione.html")
     def replay_page():
         return send_file(here / "riproduzione.html")

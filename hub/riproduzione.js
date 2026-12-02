@@ -5,8 +5,11 @@
   const R = 6371000;
   const config = window.TERMINATOR_CONFIG || {};
   const shared = config.sharedMap === true;
+  const management = shared && location.pathname === '/gestione.html';
+  const drivePage = shared && !management;
   const replayProtocol = 'terminator-replay-v3';
-  const canControl = shared && config.roverHttpsOrigin && location.origin === config.hubWebOrigin;
+  const canControl = drivePage && config.roverHttpsOrigin && location.origin === config.hubWebOrigin;
+  const selectionKey = 'terminator-replay-selection';
   const entryRadius = 5;
   const archiveUrl = '/api/v1/recordings';
   const perimeterUrl = '/api/v1/map/perimeters';
@@ -36,6 +39,7 @@
   let selectionRequest = 0;
   let fence = null;
   let fenceSignature = null;
+  let savedFenceSignature = null;
   let importedFence = null;
   let fenceOverride = false;
   let localFenceSource = '';
@@ -68,6 +72,15 @@
   let calibrationTimer = null;
   let calibratedOnRover = false;
   const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'alignment'];
+
+  let selection = null;
+  if (shared) {
+    try { selection = JSON.parse(sessionStorage.getItem(selectionKey)); } catch {}
+  }
+
+  function chosenMission() {
+    return archivedMissions.find(item => missionUrl(item) === $('history').value);
+  }
 
   function stored(key) { try { return localStorage.getItem(key); } catch { return null; } }
   function store(key, value) { try { localStorage.setItem(key, value); } catch { /* file:// may have opaque storage */ } }
@@ -113,18 +126,26 @@
       || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState);
     const connected = controlSocket?.readyState === WebSocket.OPEN;
     const stepsConnected = stepSocket?.readyState === WebSocket.OPEN;
-    $('manual-connect').disabled = manualConnecting || (connected && stepsConnected) || controlState !== 'idle';
+    $('manual-connect').disabled = !canControl || manualConnecting || (connected && stepsConnected) || controlState !== 'idle';
     const manualReady = canControl && connected && manualSupported && (controlState === 'measuring'
       || (controlState === 'idle' && stepsConnected));
     for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
       button.disabled = !manualReady || (manualBusy && button.dataset.drive !== manualRequested)
         || (controlState === 'measuring' && button.dataset.drive !== 'forward');
     }
-    $('manual-stop').disabled = !manualBusy && !stepBusy;
+    if (drivePage) {
+      $('replay-stop').disabled = !manualBusy && !stepBusy
+        && !['preparing', 'ready', 'running', 'stopping'].includes(controlState);
+    }
     $('history').disabled = savingTrace || deletingTrace;
     $('refresh').disabled = deletingTrace;
     $('delete-trace').disabled = !shared || !$('history').value || savingTrace || deletingTrace || validating
       || manualBusy || stepBusy || controlState !== 'idle';
+    if (management) {
+      $('open-replay').disabled = !selectedTrace || !$('saved-fences').value
+        || !fenceSignature || fenceSignature !== savedFenceSignature
+        || savingTrace || deletingTrace || undoTrace.length > 0;
+    }
   }
 
   function connect() {
@@ -350,6 +371,8 @@
       clearInterval(heartbeat);
       stepSocket = null;
       stepBusy = stepConfirmed = false;
+      show('drive-sx', '—%');
+      show('drive-dx', '—%');
       if (controlSocket?.readyState === WebSocket.OPEN) show('manual-status', 'Comandi manuali scollegati. Premi Collega Rover.');
       refreshReady();
     };
@@ -362,8 +385,11 @@
           show('manual-status', data.detail);
           refreshReady();
         }
-      } else if (data.type === 'telemetry' && stepBusy && stepConfirmed && data.motors) {
+      } else if (data.type === 'telemetry' && data.motors) {
         const {left_pct, right_pct, driver_left_pct, driver_right_pct} = data.motors;
+        show('drive-sx', Number.isFinite(driver_left_pct) ? `${driver_left_pct}%` : '—%');
+        show('drive-dx', Number.isFinite(driver_right_pct) ? `${driver_right_pct}%` : '—%');
+        if (!stepBusy || !stepConfirmed) return;
         stepBusy = Boolean(left_pct || right_pct || driver_left_pct || driver_right_pct);
         show('manual-status', stepBusy ? `Impostato SX ${left_pct}% · DX ${right_pct}%` : 'Comandi motore a zero.');
         refreshReady();
@@ -662,7 +688,7 @@
       const data = await readHub(archiveUrl);
       if (request !== archiveRequest) return false;
       archivedMissions = data.recordings;
-      renderHistoryList();
+      await renderHistoryList();
       const saved = archivedMissions.find(item => item.filename === preferredFilename);
       if (saved) {
         $('history').value = missionUrl(saved);
@@ -676,6 +702,8 @@
       return Boolean(saved && selectedTrace?.filename === preferredFilename);
     } catch (error) {
       if (request === archiveRequest) show('history-status', 'Archivio missioni HP non disponibile: ' + error.message);
+    } finally {
+      updateDriveSelection();
     }
   }
 
@@ -719,7 +747,7 @@
       const { collection } = await readHub(perimeterUrl);
       if (request !== fenceRequest) return;
       sharedFences = collection.features.filter(item => item.geometry?.type === 'Polygon' && item.geometry.coordinates.length === 1);
-      const previous = stored(replayGeofenceKey);
+      const previous = management ? stored(replayGeofenceKey) : selection?.geofence;
       const options = sharedFences.map((item, index) => new Option(
         item.properties?.name || `Area ${index + 1}`,
         item.properties?.replay_id || 'geometry:' + JSON.stringify(item.geometry.coordinates)
@@ -733,12 +761,16 @@
       }
     } catch (error) {
       if (request === fenceRequest) show('fence-status', 'Archivio geofence HP non disponibile: ' + error.message);
+    } finally {
+      updateDriveSelection();
     }
   }
 
   function clearSharedFence() {
-    setSharedFenceSelection();
+    if (management) setSharedFenceSelection();
+    else $('saved-fences').value = '';
     importedFence = null;
+    savedFenceSignature = null;
     fenceOverride = false;
     applyFence(null, 'Scegli un geofence dall’archivio HP.');
   }
@@ -748,11 +780,13 @@
     if (!feature) return clearSharedFence();
     try {
       importedFence = normalizeFence(feature);
+      savedFenceSignature = JSON.stringify(importedFence);
       fenceOverride = true;
       localFenceSource = 'Geofence caricato dall’archivio HP.';
       $('fence-name').value = feature.properties?.name || 'Geofence_1';
       readSelectedFence();
-      setSharedFenceSelection($('saved-fences').value);
+      if (management) setSharedFenceSelection($('saved-fences').value);
+      refreshReady();
     } catch (error) {
       clearSharedFence();
       show('fence-status', 'Geofence non leggibile: ' + error.message);
@@ -764,9 +798,10 @@
     if (shared) {
       $('history').replaceChildren(new Option('Seleziona una traccia', ''), ...archivedMissions.map(item =>
         new Option(`${item.title} · ${item.filename} · ${item.points} punti`, missionUrl(item))));
+      const saved = archivedMissions.find(item => item.filename === selection?.filename && item.device_id === selection?.device);
       $('history').value = archivedMissions.some(item => missionUrl(item) === previous) ? previous
-        : (selectFirst ? $('history').options[1]?.value || '' : '');
-      if ($('history').value !== previous || !selectedTrace) selectHistory();
+        : (saved ? missionUrl(saved) : (management && selectFirst ? $('history').options[1]?.value || '' : ''));
+      if ($('history').value !== previous || !selectedTrace) return selectHistory();
       return;
     }
     const roverGroup = document.createElement('optgroup');
@@ -870,7 +905,7 @@
         : 'Mappa non disponibile: controlla Internet. Puoi comunque importare un GeoJSON.');
       return false;
     }
-    geoMap = L.map('geo-map').setView([45.9055, 12.438], 18);
+    geoMap = L.map('geo-map', {scrollWheelZoom: true}).setView([45.9055, 12.438], 18);
     geoMap.attributionControl?.setPosition('bottomleft');
     geoMap.on('click', editTraceAt);
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
@@ -1259,6 +1294,7 @@
   };
   $('center-trace').onclick = () => {
     if (geoMap && geoRoute) geoMap.fitBounds(geoRoute.getBounds().pad(0.25), {maxZoom: 19});
+    else if (drivePage && geoMap) geoMap.setView([45.9055, 12.438], 18);
     else show('map-status', 'Seleziona prima una traccia con coordinate GPS.');
   };
   $('refresh-fences').onclick = () => {
@@ -1408,166 +1444,70 @@
     if (['terminator_zones_geojson', 'terminator_selected_geofence_id'].includes(event.key)) readSelectedFence();
   });
 
-  function bindResizeEdges(panel, measure, resize) {
-    for (const handle of panel.querySelectorAll('.resize-edge')) {
-      const {edge} = handle.dataset;
-      const horizontal = edge === 'left' || edge === 'right';
-      const position = event => horizontal ? event.clientX : event.clientY;
-      const sign = edge === 'left' || edge === 'top' ? -1 : 1;
-      let drag = null;
+  function updateDriveSelection() {
+    if (!drivePage) return;
+    const item = chosenMission();
+    const ready = selectedTrace && fence && item;
+    show('drive-mission', ready
+      ? `${item.title} · ${fence.properties?.name || 'Geofence'}`
+      : 'Seleziona missione e geofence in Gestione.');
+  }
+
+  function setupDriveBoard() {
+    document.body.classList.add('drive-page');
+    $('replay-workspace').hidden = true;
+    $('drive-nav').hidden = $('drive-board').hidden = false;
+    $('drive-map').prepend($('geo-map'));
+    $('drive-toolbar').append($('replay-stop'));
+    $('drive-scroll').append($('replay-heading-calibration'), $('replay-live-actions'),
+      $('replay-drive'), $('replay-live-status'));
+    $('guidance-center').onclick = () => guidanceView?.center();
+    $('drive-guide').addEventListener('wheel', event => {
+      if (!guidanceView || event.ctrlKey) return;
+      event.preventDefault();
+      guidanceView.zoomBy(event.deltaY < 0 ? 1.12 : 1 / 1.12);
+    }, {passive: false});
+    $('drive-map-center').onclick = () => $('center-trace').click();
+
+    const board = $('drive-board');
+    for (const axis of ['x', 'y']) {
+      const horizontal = axis === 'x';
+      const handle = $('drive-resize-' + axis);
+      const initial = horizontal ? 40 : 60;
+      let value = initial;
+      function resize(next) {
+        value = Math.min(78, Math.max(22, Math.round(next)));
+        board.style.setProperty('--drive-' + axis, value + '%');
+        handle.setAttribute('aria-valuenow', value);
+      }
+      handle.setAttribute('aria-valuemin', 22);
+      handle.setAttribute('aria-valuemax', 78);
+      resize(initial);
       handle.onpointerdown = event => {
-        if (event.button !== 0 || !event.isPrimary) return;
-        event.preventDefault();
+        if (!event.isPrimary || event.button !== 0) return;
         handle.focus({preventScroll: true});
-        drag = {start: position(event), size: measure()};
         handle.setPointerCapture(event.pointerId);
-        handle.dataset.dragging = '';
       };
       handle.onpointermove = event => {
-        if (!drag || !handle.hasPointerCapture(event.pointerId)) return;
-        resize(edge, sign * (position(event) - drag.start), drag.size);
+        if (!handle.hasPointerCapture(event.pointerId)) return;
+        const bounds = board.getBoundingClientRect();
+        resize(horizontal ? 100 * (event.clientX - bounds.left) / bounds.width
+          : 100 * (event.clientY - bounds.top) / bounds.height);
       };
-      handle.onlostpointercapture = () => {
-        drag = null;
-        delete handle.dataset.dragging;
-      };
+      handle.ondblclick = () => resize(initial);
       handle.onkeydown = event => {
-        const previous = horizontal ? 'ArrowLeft' : 'ArrowUp';
-        const next = horizontal ? 'ArrowRight' : 'ArrowDown';
-        if (event.key !== previous && event.key !== next) return;
+        const negative = horizontal ? 'ArrowLeft' : 'ArrowUp';
+        const positive = horizontal ? 'ArrowRight' : 'ArrowDown';
+        if (event.key !== negative && event.key !== positive) return;
         event.preventDefault();
-        resize(edge, sign * (event.key === previous ? -16 : 16), measure());
+        resize(value + (event.key === negative ? -3 : 3));
       };
     }
-  }
-
-  function setupManualResize() {
-    const manual = $('replay-manual');
-    bindResizeEdges(manual, () => manual.getBoundingClientRect(), (edge, delta, size) => {
-      if (edge === 'right') {
-        const paneWidth = $('monitor-pane').clientWidth;
-        const width = Math.min(paneWidth, Math.max(Math.min(220, paneWidth), size.width + delta));
-        manual.style.setProperty('--manual-width', `${100 * width / paneWidth}%`);
-      } else {
-        const height = Math.min(window.innerHeight * 0.48, Math.max(0, size.height + delta));
-        manual.style.setProperty('--manual-height', `${height}px`);
-      }
-    });
-  }
-
-  function setupGuidanceWidget() {
-    const pane = $('monitor-pane');
-    const map = $('geo-map');
-    const manual = $('replay-manual');
-    const widget = $('guidance-panel');
-    const toggle = $('guidance-toggle');
-    const tools = $('guidance-tools');
-    const move = $('guidance-move');
-    const grow = $('guidance-grow');
-    const shrink = $('guidance-shrink');
-    let widthFraction = 0.4;
-    let heightFraction = null;
-    let position = null;
-    let grab = null;
-
-    function showTools(visible) {
-      tools.hidden = !visible;
-      toggle.setAttribute('aria-expanded', visible);
+    const keys = {forward: 'W', left: 'A', reverse: 'S', right: 'D'};
+    for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
+      button.setAttribute('aria-label', button.textContent);
+      button.textContent = keys[button.dataset.drive];
     }
-
-    function layoutWidget(anchor = null) {
-      const bounds = pane.getBoundingClientRect();
-      const mapBounds = map.getBoundingClientRect();
-      if (!bounds.width || !mapBounds.height) return;
-      const maxWidth = Math.floor(bounds.width * 0.76);
-      const maxHeight = Math.floor(mapBounds.height);
-      const minWidth = Math.min(140, maxWidth);
-      const minHeight = Math.min(130, maxHeight);
-      const width = Math.min(maxWidth, Math.max(minWidth, Math.round(bounds.width * widthFraction)));
-      const preferredHeight = heightFraction === null ? bounds.width * 0.5 : bounds.height * heightFraction;
-      const height = Math.min(maxHeight, Math.max(minHeight, Math.round(preferredHeight)));
-      widget.style.width = `${width}px`;
-      widget.style.height = `${height}px`;
-      if (anchor) {
-        position = {
-          x: anchor.x + (anchor.edge === 'left' ? anchor.width - width : 0),
-          y: anchor.y + (anchor.edge === 'top' ? anchor.height - height : 0),
-        };
-        if (anchor.edge === 'left' || anchor.edge === 'right') widthFraction = width / bounds.width;
-        else heightFraction = height / bounds.height;
-      }
-      const maxX = bounds.width - width;
-      const x = Math.min(maxX, Math.max(0, position?.x ?? maxX));
-      const controls = manual.getBoundingClientRect();
-      const overlapsManual = !manual.hidden && bounds.left + x < controls.right + 8;
-      const bottom = overlapsManual ? mapBounds.bottom : bounds.bottom;
-      const maxY = Math.max(0, bottom - bounds.top - height);
-      const y = Math.min(maxY, Math.max(0, position?.y ?? maxY));
-      widget.style.left = `${x}px`;
-      widget.style.top = `${y}px`;
-      widget.style.right = widget.style.bottom = 'auto';
-      if (position) position = {x, y};
-      grow.setAttribute('aria-disabled', width >= maxWidth && height >= maxHeight);
-      shrink.setAttribute('aria-disabled', width <= minWidth && height <= minHeight);
-    }
-
-    function resizeWidget(scale, button) {
-      if (button.getAttribute('aria-disabled') === 'true') return;
-      const bounds = pane.getBoundingClientRect();
-      widthFraction = widget.offsetWidth * scale / bounds.width;
-      heightFraction = widget.offsetHeight * scale / bounds.height;
-      layoutWidget();
-    }
-
-    widget.addEventListener('click', event => {
-      if (!tools.contains(event.target) && event.target !== toggle && !event.target.closest('.resize-edge')) showTools(true);
-    });
-    toggle.onclick = () => showTools(tools.hidden);
-    document.addEventListener('click', event => {
-      if (!widget.contains(event.target)) showTools(false);
-    });
-    grow.onclick = () => resizeWidget(1.2, grow);
-    shrink.onclick = () => resizeWidget(1 / 1.2, shrink);
-
-    move.onpointerdown = event => {
-      if (event.button !== 0 || !event.isPrimary) return;
-      grab = {x: event.clientX - widget.offsetLeft, y: event.clientY - widget.offsetTop};
-      move.setPointerCapture(event.pointerId);
-      move.dataset.dragging = '';
-    };
-    move.onpointermove = event => {
-      if (!grab || !move.hasPointerCapture(event.pointerId)) return;
-      position = {x: event.clientX - grab.x, y: event.clientY - grab.y};
-      layoutWidget();
-    };
-    move.onlostpointercapture = () => {
-      grab = null;
-      delete move.dataset.dragging;
-    };
-    move.onkeydown = event => {
-      const offsets = {ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20]};
-      if (!Object.hasOwn(offsets, event.key)) return;
-      event.preventDefault();
-      const [x, y] = offsets[event.key];
-      position = {x: widget.offsetLeft + x, y: widget.offsetTop + y};
-      layoutWidget();
-    };
-
-    bindResizeEdges(widget, () => {
-      const bounds = widget.getBoundingClientRect();
-      return {x: widget.offsetLeft, y: widget.offsetTop, width: bounds.width, height: bounds.height};
-    }, (edge, delta, size) => {
-      const bounds = pane.getBoundingClientRect();
-      if (edge === 'left' || edge === 'right') widthFraction = (size.width + delta) / bounds.width;
-      else heightFraction = (size.height + delta) / bounds.height;
-      layoutWidget({...size, edge});
-    });
-
-    const observer = new ResizeObserver(() => layoutWidget());
-    observer.observe(pane);
-    observer.observe(map);
-    observer.observe(manual);
-    layoutWidget();
   }
 
   const workspace = $('replay-workspace');
@@ -1607,26 +1547,44 @@
     resizePanels(widths[event.key]);
   });
 
+  if (drivePage) setupDriveBoard();
   if (ensureMap()) {
     new ResizeObserver(() => geoMap.invalidateSize({debounceMoveend: true})).observe($('geo-map'));
   }
   if (shared) {
     $('saved-fences').onchange = openSharedFence;
-    $('replay-heading-calibration').hidden = false;
+    $('replay-heading-calibration').hidden = management;
     $('trace-editor').hidden = false;
     $('measure-heading').onclick = canControl ? measureForReplay : measureHeading;
     $('approach-label').hidden = $('approach-status').hidden = false;
     for (const id of ['replay-rover-connect', 'save-pc-fence', 'unload']) $(id).hidden = true;
     $('replay-archive').hidden = false;
     show('replay-mode', 'Scegli una traccia e prepara il geofence. La validazione usa la posizione attuale del Rover.');
-    $('replay-drive').hidden = false;
+    $('replay-drive').hidden = management;
+    if (management) {
+      document.title = 'Gestione tracce · Terminator';
+      show('page-title', 'Gestione tracce');
+      show('replay-mode', 'Prepara e conferma la traccia e il geofence per passare a Riproduzione.');
+      for (const id of ['load', 'position-check', 'replay-live-status']) $(id).hidden = true;
+      $('open-replay').hidden = $('management-status').hidden = false;
+      show('management-status', 'Scegli una traccia e un geofence salvato. Salva eventuali modifiche prima di continuare.');
+      $('open-replay').onclick = () => {
+        const item = chosenMission();
+        if (!item || $('open-replay').disabled) return;
+        try {
+          sessionStorage.setItem(selectionKey, JSON.stringify({
+            filename: item.filename, device: item.device_id, geofence: $('saved-fences').value
+          }));
+          location.assign('riproduzione.html');
+        } catch {
+          show('management-status', 'Il browser non ha conservato la selezione. Abilita la memoria della scheda e riprova.');
+        }
+      };
+    }
     if (canControl) {
-      $('replay-manual').hidden = false;
-      setupManualResize();
       if (window.ReplayGuidanceView) {
         $('guidance-panel').hidden = false;
         guidanceView = new window.ReplayGuidanceView($('guidance-canvas'), $('guidance-status'), $('guidance-metrics'));
-        setupGuidanceWidget();
       }
       $('manual-connect').onclick = async () => {
         if (manualConnecting) return;
@@ -1677,7 +1635,6 @@
           if (manualRequested === button.dataset.drive) stopManual();
         };
       }
-      $('manual-stop').onclick = stopManual;
       $('replay-start').onclick = () => {
         if (controlState !== 'ready' || runRequested || document.hidden || !document.hasFocus()) return;
         runRequested = true;
@@ -1694,7 +1651,7 @@
         setControlState('preparing', 'Verifica della posa ferma e del raccordo di ripresa…');
         show('message', 'Verifica della ripresa in corso…');
       };
-      $('replay-stop').onclick = () => stopReplay();
+      $('replay-stop').onclick = () => { stopManual(); stopReplay(); };
       window.addEventListener('keydown', event => {
         if (event.code === 'Escape') {
           stopManual();
@@ -1743,8 +1700,10 @@
     show('save-rover-fence', 'Salva come nuovo geofence su HP');
     show('fence-save-status', 'Il geofence viene aggiunto ai perimetri condivisi della Mappa Live.');
     show('replay-fence-label', 'Geofence salvati su HP');
-    loadSharedMissions();
-    loadSharedFences({ openSelected: true });
+    Promise.all([loadSharedMissions(), loadSharedFences({openSelected: true})]).then(() => {
+      updateDriveSelection();
+      if (drivePage && geoRoute) $('center-trace').click();
+    });
   } else {
     $('local-trace-import').hidden = $('local-fence-import').hidden = false;
     show('replay-actuation', 'Solo anteprima');

@@ -11,6 +11,7 @@
       this.metrics = metrics;
       this.frame = null;
       this.mesh = null;
+      this.zoom = 1;
       if (!this.context) return;
       new ResizeObserver(() => this.draw()).observe(canvas);
       fetch('guidance-chassis.json').then(response => {
@@ -26,6 +27,16 @@
       this.frame = null;
       this.status.textContent = 'In attesa della riproduzione';
       this.metrics.textContent = '';
+      this.draw();
+    }
+
+    zoomBy(factor) {
+      this.zoom = Math.max(0.5, Math.min(3, this.zoom * factor));
+      this.draw();
+    }
+
+    center() {
+      this.zoom = 1;
       this.draw();
     }
 
@@ -59,10 +70,10 @@
       ctx.fillStyle = background;
       ctx.fillRect(0, 0, width, height);
 
-      const scale = Math.min(width * 0.24, height * 0.27);
+      const scale = this.zoom * Math.min(width * 0.24, height * 0.27);
       const project = ([forward, side, up = 0]) => {
         const depth = Math.max(0.65, 1 + forward * 0.08);
-        return [width / 2 + side * scale / depth, height * 0.72 - (forward * 0.56 + up * 0.9) * scale / depth];
+        return [width / 2 + side * scale / depth, height * 0.56 - (forward * 0.56 + up * 0.9) * scale / depth];
       };
       this.drawGrid(project);
       if (this.frame) this.drawRoute(this.frame, project);
