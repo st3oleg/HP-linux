@@ -1355,7 +1355,8 @@
     const move = $('guidance-move');
     const grow = $('guidance-grow');
     const shrink = $('guidance-shrink');
-    let proportion = 0.4;
+    let widthFraction = 0.4;
+    let heightFraction = null;
     let position = null;
     let grab = null;
 
@@ -1368,17 +1369,22 @@
       const bounds = pane.getBoundingClientRect();
       const mapBounds = map.getBoundingClientRect();
       if (!bounds.width || !mapBounds.height) return;
-      const maxWidth = Math.floor(Math.min(bounds.width * 0.76, mapBounds.height * 0.8));
+      const maxWidth = Math.floor(bounds.width * 0.76);
+      const maxHeight = Math.floor(mapBounds.height);
       const minWidth = Math.min(140, maxWidth);
-      const width = Math.min(maxWidth, Math.max(minWidth, Math.round(bounds.width * proportion)));
+      const minHeight = Math.min(130, maxHeight);
+      const width = Math.min(maxWidth, Math.max(minWidth, Math.round(bounds.width * widthFraction)));
+      const preferredHeight = heightFraction === null ? bounds.width * 0.5 : bounds.height * heightFraction;
+      const height = Math.min(maxHeight, Math.max(minHeight, Math.round(preferredHeight)));
       widget.style.width = `${width}px`;
-      const height = widget.getBoundingClientRect().height;
+      widget.style.height = `${height}px`;
       if (anchor) {
         position = {
           x: anchor.x + (anchor.edge === 'left' ? anchor.width - width : 0),
           y: anchor.y + (anchor.edge === 'top' ? anchor.height - height : 0),
         };
-        proportion = width / bounds.width;
+        if (anchor.edge === 'left' || anchor.edge === 'right') widthFraction = width / bounds.width;
+        else heightFraction = height / bounds.height;
       }
       const maxX = bounds.width - width;
       const x = Math.min(maxX, Math.max(0, position?.x ?? maxX));
@@ -1391,13 +1397,15 @@
       widget.style.top = `${y}px`;
       widget.style.right = widget.style.bottom = 'auto';
       if (position) position = {x, y};
-      grow.setAttribute('aria-disabled', width >= maxWidth);
-      shrink.setAttribute('aria-disabled', width <= minWidth);
+      grow.setAttribute('aria-disabled', width >= maxWidth && height >= maxHeight);
+      shrink.setAttribute('aria-disabled', width <= minWidth && height <= minHeight);
     }
 
-    function resizeWidget(step, button) {
+    function resizeWidget(scale, button) {
       if (button.getAttribute('aria-disabled') === 'true') return;
-      proportion = widget.offsetWidth / pane.clientWidth + step;
+      const bounds = pane.getBoundingClientRect();
+      widthFraction = widget.offsetWidth * scale / bounds.width;
+      heightFraction = widget.offsetHeight * scale / bounds.height;
       layoutWidget();
     }
 
@@ -1408,8 +1416,8 @@
     document.addEventListener('click', event => {
       if (!widget.contains(event.target)) showTools(false);
     });
-    grow.onclick = () => resizeWidget(0.1, grow);
-    shrink.onclick = () => resizeWidget(-0.1, shrink);
+    grow.onclick = () => resizeWidget(1.2, grow);
+    shrink.onclick = () => resizeWidget(1 / 1.2, shrink);
 
     move.onpointerdown = event => {
       if (event.button !== 0 || !event.isPrimary) return;
@@ -1439,8 +1447,9 @@
       const bounds = widget.getBoundingClientRect();
       return {x: widget.offsetLeft, y: widget.offsetTop, width: bounds.width, height: bounds.height};
     }, (edge, delta, size) => {
-      const widthDelta = edge === 'left' || edge === 'right' ? delta : delta * size.width / size.height;
-      proportion = (size.width + widthDelta) / pane.clientWidth;
+      const bounds = pane.getBoundingClientRect();
+      if (edge === 'left' || edge === 'right') widthFraction = (size.width + delta) / bounds.width;
+      else heightFraction = (size.height + delta) / bounds.height;
       layoutWidget({...size, edge});
     });
 
