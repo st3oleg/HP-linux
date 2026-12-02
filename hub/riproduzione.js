@@ -46,6 +46,7 @@
   let roverLinkTimer = null;
   let roverLinkWarned = false;
   let runRequested = false;
+  let pauseRequested = false;
   let resumeAvailable = false;
   let resumeKey = null;
   let runSelection = null;
@@ -351,7 +352,7 @@
         clearTimeout(restoreTimer);
         controlSocket = null;
         headingMeasurement = null;
-        calibratedOnRover = runRequested = false;
+        calibratedOnRover = runRequested = pauseRequested = false;
         manualRequested = null;
         manualSupported = manualBusy = false;
         show('manual-status', 'Rover scollegato.');
@@ -445,6 +446,10 @@
         } else if (data.state === 'blocked' || data.state === 'stopped') {
           candidateRunSelection = null;
           if (typeof data.resume_available === 'boolean') resumeAvailable = data.resume_available;
+          const paused = pauseRequested && data.state === 'stopped'
+            && data.detail === 'Arresto operatore' && resumeAvailable;
+          pauseRequested = false;
+          const detail = paused ? 'Traccia in pausa. Premi Riprendi traccia per continuare.' : data.detail;
           showInterruptions(data.interruptions);
           renderChecks(data.checks);
           if (data.checks?.orientation?.ok === false) calibratedOnRover = false;
@@ -452,9 +457,9 @@
             show('message', 'Validazione a bordo bloccata.');
             show('reason', data.detail);
           } else if (data.state === 'stopped') {
-            guidanceView?.update(data.view, data.detail);
+            guidanceView?.update(data.view, detail);
             markCheck('position-check', null, 'Da rivalidare prima di ripartire');
-            show('reason', data.detail);
+            show('reason', paused ? 'Pausa operatore' : data.detail);
             if (['Comando di presenza operatore scaduto', 'Collegamento di supervisione senza risposta',
                  'Connessione con l’operatore interrotta'].includes(data.detail)) {
               warnIfRoverSilent('Il Rover ha segnalato la perdita della supervisione. Verifica il collegamento e valida di nuovo a Rover fermo.');
@@ -466,7 +471,7 @@
             show('heading-measurement-status', data.detail);
           }
           runRequested = false;
-          setControlState('idle', data.detail);
+          setControlState('idle', detail);
         } else if (data.state === 'ready' && controlState === 'preparing') {
           renderChecks(data.checks);
           const validation = data.validation;
@@ -757,6 +762,7 @@
       return false;
     }
     geoMap = L.map('geo-map').setView([45.9055, 12.438], 18);
+    geoMap.attributionControl?.setPosition('bottomleft');
     geoMap.on('click', editTraceAt);
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
       maxNativeZoom: 18, maxZoom: 22, attribution: 'Tiles © Esri',
@@ -1291,6 +1297,94 @@
   window.addEventListener('storage', event => {
     if (['terminator_zones_geojson', 'terminator_selected_geofence_id'].includes(event.key)) readSelectedFence();
   });
+  function setupGuidanceWidget() {
+    const pane = $('monitor-pane');
+    const map = $('geo-map');
+    const manual = $('replay-manual');
+    const widget = $('guidance-panel');
+    const toggle = $('guidance-toggle');
+    const tools = $('guidance-tools');
+    const move = $('guidance-move');
+    const grow = $('guidance-grow');
+    const shrink = $('guidance-shrink');
+    let proportion = 0.4;
+    let position = null;
+    let grab = null;
+
+    function showTools(visible) {
+      tools.hidden = !visible;
+      toggle.setAttribute('aria-expanded', visible);
+    }
+
+    function layoutWidget() {
+      const bounds = pane.getBoundingClientRect();
+      const mapBounds = map.getBoundingClientRect();
+      if (!bounds.width || !mapBounds.height) return;
+      const maxWidth = Math.floor(Math.min(bounds.width * 0.76, mapBounds.height * 0.8));
+      const minWidth = Math.min(140, maxWidth);
+      const width = Math.min(maxWidth, Math.max(minWidth, Math.round(bounds.width * proportion)));
+      widget.style.width = `${width}px`;
+      const maxX = bounds.width - width;
+      const x = Math.min(maxX, Math.max(0, position?.x ?? maxX));
+      const controls = manual.getBoundingClientRect();
+      const overlapsManual = !manual.hidden && bounds.left + x < controls.right + 8;
+      const bottom = overlapsManual ? mapBounds.bottom : bounds.bottom;
+      const maxY = Math.max(0, bottom - bounds.top - widget.offsetHeight);
+      const y = Math.min(maxY, Math.max(0, position?.y ?? maxY));
+      widget.style.left = `${x}px`;
+      widget.style.top = `${y}px`;
+      widget.style.right = widget.style.bottom = 'auto';
+      if (position) position = {x, y};
+      grow.setAttribute('aria-disabled', width >= maxWidth);
+      shrink.setAttribute('aria-disabled', width <= minWidth);
+    }
+
+    function resizeWidget(step, button) {
+      if (button.getAttribute('aria-disabled') === 'true') return;
+      proportion = widget.offsetWidth / pane.clientWidth + step;
+      layoutWidget();
+    }
+
+    widget.addEventListener('click', event => {
+      if (!tools.contains(event.target) && event.target !== toggle) showTools(true);
+    });
+    toggle.onclick = () => showTools(tools.hidden);
+    document.addEventListener('click', event => {
+      if (!widget.contains(event.target)) showTools(false);
+    });
+    grow.onclick = () => resizeWidget(0.1, grow);
+    shrink.onclick = () => resizeWidget(-0.1, shrink);
+
+    move.onpointerdown = event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      grab = {x: event.clientX - widget.offsetLeft, y: event.clientY - widget.offsetTop};
+      move.setPointerCapture(event.pointerId);
+      move.dataset.dragging = '';
+    };
+    move.onpointermove = event => {
+      if (!grab || !move.hasPointerCapture(event.pointerId)) return;
+      position = {x: event.clientX - grab.x, y: event.clientY - grab.y};
+      layoutWidget();
+    };
+    move.onlostpointercapture = () => {
+      grab = null;
+      delete move.dataset.dragging;
+    };
+    move.onkeydown = event => {
+      const offsets = {ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20]};
+      if (!Object.hasOwn(offsets, event.key)) return;
+      event.preventDefault();
+      const [x, y] = offsets[event.key];
+      position = {x: widget.offsetLeft + x, y: widget.offsetTop + y};
+      layoutWidget();
+    };
+
+    const observer = new ResizeObserver(layoutWidget);
+    observer.observe(pane);
+    observer.observe(map);
+    layoutWidget();
+  }
+
   const workspace = $('replay-workspace');
   const divider = $('pane-divider');
   const minSettingsWidth = Number(divider.getAttribute('aria-valuemin'));
@@ -1345,15 +1439,7 @@
       if (window.ReplayGuidanceView) {
         $('guidance-panel').hidden = false;
         guidanceView = new window.ReplayGuidanceView($('guidance-canvas'), $('guidance-status'), $('guidance-metrics'));
-        $('guidance-toggle').onclick = () => {
-          const expanded = $('guidance-panel').classList.toggle('is-expanded');
-          const toggle = $('guidance-toggle');
-          const label = expanded ? 'Rimpicciolisci Vista di guida' : 'Ingrandisci Vista di guida';
-          toggle.textContent = expanded ? '−' : '+';
-          toggle.title = label;
-          toggle.setAttribute('aria-label', label);
-          toggle.setAttribute('aria-expanded', expanded);
-        };
+        setupGuidanceWidget();
       }
       $('replay-manual').hidden = false;
       $('manual-connect').onclick = async () => {
@@ -1381,12 +1467,12 @@
           if (manualRequested === button.dataset.drive) stopManual();
         };
         button.onkeydown = event => {
-          if (event.key !== ' ' && event.key !== 'Enter') return;
+          if (event.key !== 'Enter') return;
           event.preventDefault();
           if (!event.repeat && !button.disabled) startManual(button.dataset.drive);
         };
         button.onkeyup = event => {
-          if ((event.key === ' ' || event.key === 'Enter') && manualRequested === button.dataset.drive) stopManual();
+          if (event.key === 'Enter' && manualRequested === button.dataset.drive) stopManual();
         };
         button.onblur = () => {
           if (manualRequested === button.dataset.drive) stopManual();
@@ -1414,7 +1500,18 @@
         if (event.code === 'Escape') {
           stopManual();
           stopReplay();
+          return;
         }
+        if (event.code !== 'Space' || event.isComposing
+            || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+        const replayActive = runRequested || controlState === 'running';
+        const replayButton = event.target.closest('#manual-directions button, #replay-start, #replay-resume');
+        if (replayActive || manualBusy || pauseRequested || replayButton) event.preventDefault();
+        if (event.repeat) return;
+        stopManual();
+        if (!replayActive) return;
+        pauseRequested = true;
+        stopReplay('Pausa richiesta al Rover…');
       });
       window.addEventListener('blur', stopManual);
       window.addEventListener('pagehide', () => { runRequested = false; controlSocket?.close(); });

@@ -22,22 +22,22 @@
     #replay-stop{background:#b91c1c}
     .workspace{display:grid;grid-template-columns:var(--settings-width,calc(50% - 8px)) 16px minmax(0,1fr);align-items:start}
     .settings-pane,.monitor-pane{min-width:0}
-    .settings-pane .panel:first-child{margin-top:0}
+    .settings-pane h1{margin-top:0}
     .settings-pane input,.settings-pane select{box-sizing:border-box}
     .settings-pane fieldset{min-width:0}
     .pane-divider{position:relative;align-self:stretch;cursor:col-resize;touch-action:none;user-select:none;border-radius:4px}
     .pane-divider::before{content:"";position:absolute;inset:0 auto 0 7px;width:2px;background:#30435c;border-radius:2px}
     .pane-divider::after{content:"";position:sticky;display:block;top:calc(50vh - 24px);width:6px;height:48px;margin:0 auto;border-radius:4px;background:#6c86a5}
     .pane-divider:hover::before,.pane-divider:focus-visible::before,.pane-divider[data-dragging]::before{background:#7dd3fc}
-    .pane-divider:focus-visible,.guidance-toggle:focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}
-    .monitor-pane{--monitor-width:min(100%, max(280px, calc(100dvh - 320px)));position:sticky;top:16px;justify-items:center;display:grid;gap:12px}
+    .pane-divider:focus-visible,.guidance-panel button:focus-visible{outline:2px solid #7dd3fc;outline-offset:1px}
+    .monitor-pane{position:sticky;top:16px;display:grid;grid-template-columns:minmax(min(100%, 220px), 1.45fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:10px;height:max(480px, calc(100dvh - 36px));isolation:isolate}
     .map-jump{display:none}
-    .manual-panel{box-sizing:border-box;width:var(--monitor-width);min-width:0;margin:0;padding:8px 12px 10px;font-size:.86rem}
+    .manual-panel{grid-column:1;z-index:2;min-width:0;margin:0;padding:6px 10px 8px;font-size:.82rem}
     .manual-panel legend{padding:0 5px;font-weight:600}
     .manual-content{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 205px),1fr));align-items:center;gap:8px}
-    .manual-panel p{margin:4px 0 8px}
-    .manual-panel #manual-status{margin:8px 0 0}
-    .manual-toolbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-bottom:8px}
+    .manual-panel p{margin:4px 0}
+    .manual-panel #manual-status{margin-bottom:0}
+    .manual-toolbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
     .manual-toolbar button,.manual-directions button{margin:0;padding:5px 9px;min-height:32px}
     #manual-stop{background:#b91c1c}
     .manual-directions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:min(100%, 228px);margin:0 auto}
@@ -48,25 +48,29 @@
     .error{color:#fda4af}.ok{color:#86efac}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
     dt{color:#a4b2c6}dd{margin:0;overflow-wrap:anywhere}
     #history{width:100%;min-height:190px}#trace-title:empty{display:none}
-    .map-stage{position:relative;isolation:isolate;width:var(--monitor-width);aspect-ratio:1}
-    #geo-map{position:absolute;inset:0;border:1px solid #30435c;border-radius:8px;background:#0d192a;z-index:0}
-    .guidance-panel{position:absolute;top:10px;right:10px;z-index:1;box-sizing:border-box;width:min(52%, 180px);aspect-ratio:1;background:#0d192a;border:1px solid #496078;border-radius:8px;overflow:hidden;box-shadow:0 4px 20px #0007}
-    .guidance-panel.is-expanded{width:min(78%, calc(100% - 60px))}
+    #geo-map{grid-column:1/-1;min-width:0;border:1px solid #30435c;border-radius:8px;background:#0d192a;z-index:0}
+    .guidance-panel{position:absolute;right:0;bottom:0;z-index:1;box-sizing:border-box;width:40%;aspect-ratio:4/5;background:#0d192a;border:1px solid #496078;border-radius:8px;overflow:hidden;box-shadow:0 4px 20px #0007;cursor:pointer}
     .guidance-panel:not([hidden]){display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-    .guidance-header{display:flex;justify-content:space-between;align-items:center;gap:4px;padding:4px 6px}
+    .guidance-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px;padding:4px 6px}
     .guidance-header h3{margin:0;font-size:.8rem}
-    .guidance-toggle{flex:none;margin:0;padding:0;width:29px;height:28px;font-size:1.15rem;line-height:1}
+    #guidance-tools:not([hidden]){display:flex;gap:4px}
+    .guidance-panel button{margin:0;padding:0 5px;min-height:28px;line-height:1}
+    .guidance-panel button[aria-disabled="true"]{opacity:.5;cursor:default}
+    #guidance-toggle{background:transparent;text-align:left}
+    #guidance-move{cursor:grab;touch-action:none;user-select:none}
+    #guidance-move[data-dragging]{cursor:grabbing}
     .guidance-caption{padding:3px 6px}
     .guidance-caption p{margin:0;font-size:.72rem;overflow-wrap:anywhere}
     #guidance-metrics:empty{display:none}
     #guidance-canvas{display:block;width:100%;height:100%;min-height:0}
-    @media (max-height:580px){.monitor-pane{position:static}}
+    @media (max-height:580px){.monitor-pane{position:relative;top:auto}}
     @media (max-width:760px){
       body{padding:12px}
       .workspace{display:flex;flex-direction:column;gap:12px}
       .workspace>*{width:100%}
       .pane-divider{display:none}
-      .monitor-pane{--monitor-width:100%;position:static}
+      .monitor-pane{position:relative;top:auto;height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto}
+      #geo-map{aspect-ratio:1}
       .map-jump{display:inline-block;margin-bottom:12px}
       dl{grid-template-columns:minmax(0,auto) minmax(0,1fr)}
     }
@@ -75,12 +79,12 @@
   <script src="runtime-config.js"></script>
 </head>
 <body>
+  <div class="workspace" id="replay-workspace">
+  <main class="settings-pane" id="settings-pane" aria-label="Impostazioni e passaggi">
   <nav><a href="index.html">Mappa Live</a><a id="replay-teleop" href="autopilota.html" target="_blank" rel="noopener">Autopilota</a><a id="replay-archive" href="registrazioni.html" hidden>Registrazioni</a><a href="vigneto.html">Vigneto</a></nav>
   <h1>Riproduzione traccia</h1>
   <p id="replay-mode" class="muted">Preparazione e anteprima live. Questa pagina non avvia il movimento: i motori restano sotto il controllo manuale.</p>
   <a class="map-jump" href="#monitor-pane">Vai alla mappa e ai comandi</a>
-  <div class="workspace" id="replay-workspace">
-  <main class="settings-pane" id="settings-pane" aria-label="Impostazioni e passaggi">
   <section class="panel">
     <h2>1. Storico delle tracce</h2>
     <div id="replay-rover-connect">
@@ -162,7 +166,7 @@
   </section>
   <section id="replay-drive" class="panel" hidden>
     <h2>Riproduzione supervisionata</h2>
-    <p>Usa un’area libera, con apparato di taglio scollegato e arresto fisico a portata di mano. Premi Avvia per partire e STOP per fermarti. Lascia aperta la pagina durante la corsa.</p>
+    <p>Usa un’area libera, con apparato di taglio scollegato e arresto fisico a portata di mano. Premi Avvia o Riprendi traccia una volta. Usa la barra spaziatrice per mettere in pausa, oppure STOP o Esc per fermarti. Lascia aperta la pagina durante la corsa.</p>
     <button id="replay-start" type="button" disabled>Avvia riproduzione</button>
     <button id="replay-resume" type="button" class="secondary" disabled>Riprendi traccia</button>
     <button id="replay-stop" type="button" disabled>STOP</button>
@@ -198,12 +202,15 @@
   </main>
   <div class="pane-divider" id="pane-divider" role="separator" aria-label="Larghezza colonna impostazioni" aria-orientation="vertical" aria-controls="settings-pane" aria-valuemin="32" aria-valuemax="68" aria-valuenow="50" tabindex="0"></div>
   <aside class="monitor-pane" id="monitor-pane" aria-label="Mappa e comandi manuali">
-    <div class="map-stage">
       <div id="geo-map" aria-label="Mappa della traccia e del geofence"></div>
       <section class="guidance-panel" id="guidance-panel" hidden aria-labelledby="guidance-heading">
         <div class="guidance-header">
-          <h3 id="guidance-heading">Vista di guida</h3>
-          <button id="guidance-toggle" class="secondary guidance-toggle" type="button" aria-controls="guidance-panel" aria-expanded="false" aria-label="Ingrandisci Vista di guida" title="Ingrandisci Vista di guida">+</button>
+          <h3 id="guidance-heading"><button id="guidance-toggle" type="button" aria-controls="guidance-tools" aria-expanded="false">Vista di guida</button></h3>
+          <div id="guidance-tools" hidden>
+            <button id="guidance-move" class="secondary" type="button" aria-label="Sposta Vista di guida" title="Trascina o usa i tasti freccia">✥</button>
+            <button id="guidance-grow" class="secondary" type="button" aria-label="Ingrandisci Vista di guida" title="Ingrandisci">+</button>
+            <button id="guidance-shrink" class="secondary" type="button" aria-label="Rimpicciolisci Vista di guida" title="Rimpicciolisci">−</button>
+          </div>
         </div>
         <canvas id="guidance-canvas" aria-label="Vista ravvicinata del Rover, traccia azzurra e direzione richiesta in giallo"></canvas>
         <div class="guidance-caption">
@@ -211,7 +218,6 @@
           <p id="guidance-metrics" class="muted"></p>
         </div>
       </section>
-    </div>
     <fieldset id="replay-manual" class="panel manual-panel" hidden>
       <legend>Comandi manuali</legend>
       <div class="manual-content">
@@ -239,6 +245,6 @@
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=1"></script>
-  <script src="riproduzione.js?v=13"></script>
+  <script src="riproduzione.js?v=15"></script>
 </body>
 </html>
