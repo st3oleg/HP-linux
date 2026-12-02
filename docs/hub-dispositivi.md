@@ -119,6 +119,23 @@ Prima controlla i file nell'archivio HP. Ripeti il blocco aggiungendo `--move` s
 | Comandi manuali ricevuti e motori fermi | Verifica lo stato della sicura fisica dei motori. In `automatico.html` verifica anche che il Rover abbia confermato il rilascio della trazione. |
 | Uplink Base HTTP 401 | Verifica le credenziali dell'invio Rover → Base. L'uplink alla Base e la telemetria diretta della mappa HP sono collegamenti distinti. |
 
+## Punto di ripresa per la web app
+
+**3 dicembre 2026, mattina.** La base frontend è il commit `f1ac491`. Il prototipo autonomo `hub/HeroProva.html` è nel [ramo di backup](https://github.com/st3oleg/HP-linux/blob/backup/2026-12-02-web-app/hub/HeroProva.html). Usa telemetria simulata. Le pagine operative usano i dati dell'Hub e del Rover.
+
+| Funzione | Codice di partenza |
+| --- | --- |
+| Accesso dalla Mappa Live | `hub/index.html` apre **Gestione**. |
+| Gestione e Riproduzione | `hub/recordings.py` serve entrambe le route con `hub/riproduzione.html`. `hub/riproduzione.js` seleziona il flusso in base alla route e consegna missione e geofence tramite `sessionStorage` nella stessa scheda. |
+| Vista di guida e plancia | `hub/guidance-view.js` disegna traiettoria locale e direzione comandata. La plancia ha mappa in alto a sinistra, vista 3D a destra, WASD e PWM effettivo in basso a sinistra, validazioni e stato con scroll indipendente a destra. I divisori sono trascinabili. Mappa e vista 3D hanno zoom con rotella e pulsanti **Centra** indipendenti. |
+| Guida e diagnostica | Il Rover usa il protocollo WebSocket `terminator-replay-v3`. I segnali a bordo determinano le spunte, il motivo di blocco e la disponibilità dei comandi. L'Hub serve l'interfaccia e archivia missioni e perimetri. |
+
+Per il collaudo della nuova web app, verifica prima con un Rover simulato il passaggio Gestione → Riproduzione, la modifica e il salvataggio della missione, i quattro riquadri, i due zoom e gli stati di attesa, pronto, pausa, ripresa, arresto e collegamento interrotto. Con il cursore in un campo di testo, verifica che WASD lasci scrivere. Verifica poi con i dispositivi la catena HTTPS e i flussi GNSS/RTCM. Usa i log di riproduzione e i dati Scatter per confrontare direzione comandata e traiettoria effettiva.
+
+L'archivio PostgreSQL e i dati `mapdata` stanno nei volumi dell'HP. Le missioni, i log di corsa, le configurazioni e le credenziali locali richiedono un salvataggio dedicato sul dispositivo. I commit Git conservano i sorgenti e la documentazione.
+
+[Codice 0 e note Rover](https://github.com/st3oleg/boyz-terminator/blob/main/docs/codice-0-inizio-dicembre.md#punto-di-ripresa-per-il-3-dicembre-2026) · [Guida Antenna](https://github.com/st3oleg/boyz-antenna/blob/main/README.md)
+
 ## Stato delle verifiche
 
 Il **2 dicembre 2026, nel pomeriggio**, l'operatore ha riportato il primo giro ad anello chiuso all'incirca con Riproduzione dall'HP. [Codice 0 di inizio dicembre](https://github.com/st3oleg/boyz-terminator/blob/main/docs/codice-0-inizio-dicembre.md)
