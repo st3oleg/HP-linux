@@ -1291,7 +1291,46 @@
   window.addEventListener('storage', event => {
     if (['terminator_zones_geojson', 'terminator_selected_geofence_id'].includes(event.key)) readSelectedFence();
   });
-  ensureMap();
+  const workspace = $('replay-workspace');
+  const divider = $('pane-divider');
+  const minSettingsWidth = Number(divider.getAttribute('aria-valuemin'));
+  const maxSettingsWidth = Number(divider.getAttribute('aria-valuemax'));
+  let settingsWidth = 50;
+  let dragOffset = 0;
+
+  function resizePanels(width) {
+    settingsWidth = Math.min(maxSettingsWidth, Math.max(minSettingsWidth, Math.round(width)));
+    const dividerShare = divider.offsetWidth * settingsWidth / 100;
+    workspace.style.setProperty('--settings-width', `calc(${settingsWidth}% - ${dividerShare}px)`);
+    divider.setAttribute('aria-valuenow', settingsWidth);
+  }
+
+  divider.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    divider.focus({preventScroll: true});
+    dragOffset = event.clientX - divider.getBoundingClientRect().left;
+    divider.setPointerCapture(event.pointerId);
+    divider.dataset.dragging = '';
+  });
+  divider.addEventListener('pointermove', event => {
+    if (!divider.hasPointerCapture(event.pointerId)) return;
+    const bounds = workspace.getBoundingClientRect();
+    resizePanels(100 * (event.clientX - bounds.left - dragOffset) / (bounds.width - divider.offsetWidth));
+  });
+  divider.addEventListener('lostpointercapture', () => { delete divider.dataset.dragging; });
+  divider.addEventListener('dblclick', () => resizePanels(50));
+  divider.addEventListener('keydown', event => {
+    const widths = {ArrowLeft: settingsWidth - 3, ArrowRight: settingsWidth + 3,
+      Home: minSettingsWidth, End: maxSettingsWidth};
+    if (!Object.hasOwn(widths, event.key)) return;
+    event.preventDefault();
+    resizePanels(widths[event.key]);
+  });
+
+  if (ensureMap()) {
+    new ResizeObserver(() => geoMap.invalidateSize({debounceMoveend: true})).observe($('geo-map'));
+  }
   if (shared) {
     $('saved-fences').onchange = openSharedFence;
     $('replay-heading-calibration').hidden = false;
@@ -1306,7 +1345,15 @@
       if (window.ReplayGuidanceView) {
         $('guidance-panel').hidden = false;
         guidanceView = new window.ReplayGuidanceView($('guidance-canvas'), $('guidance-status'), $('guidance-metrics'));
-        geoMap?.invalidateSize();
+        $('guidance-toggle').onclick = () => {
+          const expanded = $('guidance-panel').classList.toggle('is-expanded');
+          const toggle = $('guidance-toggle');
+          const label = expanded ? 'Rimpicciolisci Vista di guida' : 'Ingrandisci Vista di guida';
+          toggle.textContent = expanded ? '−' : '+';
+          toggle.title = label;
+          toggle.setAttribute('aria-label', label);
+          toggle.setAttribute('aria-expanded', expanded);
+        };
       }
       $('replay-manual').hidden = false;
       $('manual-connect').onclick = async () => {

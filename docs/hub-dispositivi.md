@@ -12,7 +12,7 @@ L'HP Ubuntu ospita le pagine web e i dati condivisi. Sul Lenovo apri [Hub dispos
 | Analisi Scatter | `/scatter_analysis.html` | Campioni GNSS live e storico degli ultimi 15 minuti. |
 | Vigneto | `/vigneto.html` | Rilievo del vigneto e anteprima dei filari. |
 | Registrazioni | `/registrazioni.html` | Consultazione, download e sincronizzazione delle missioni. |
-| Riproduzione | `/riproduzione.html` | Selezione e modifica delle tracce in archivio, strumenti geofence e validazione a bordo. |
+| Riproduzione | `/riproduzione.html` | Modifica delle tracce in archivio, geofence, calibrazione, guida supervisionata, ripresa e Vista di guida. |
 | Autopilota | `/autopilota.html` | Plancia di teleoperazione, video e salvataggio delle missioni. |
 
 Il vecchio indirizzo HP `/missioni.html` reindirizza a Registrazioni. I segnalibri di Vigneto devono usare `/vigneto.html`. Il server locale del PC continua a generare i mondi Webots dai rilievi esportati. Le pagine Camera singole restano strumenti di prova sul Rover. La vecchia plancia del Rover rimane disponibile finché il collaudo della plancia HP è completo.
@@ -26,6 +26,7 @@ PostgreSQL conserva gli eventi nel volume Docker `pgdata`. Il volume `mapdata` c
 - La Mappa sull'HP legge `/api/map/telemetry` sul Rover e indica la fonte del dato. Se la richiesta non riesce, può mostrare l'ultimo campione archiviato. Il Rover calcola l'età del fix. Il pallino del Rover passa davanti al marcatore dell'antenna nelle sovrapposizioni. Il collettore Base fornisce la sua posizione di riferimento. Le correzioni RTCM seguono il collegamento diretto Base–Rover.
 - In **Analisi Scatter → Avvia**, il Rover raccoglie al massimo un campione valido per secondo GNSS. Tiene in memoria gli ultimi 900 campioni e l'HP può recuperare quelli arretrati dopo un ritardo. **Ultimi 15 minuti** legge lo storico degli eventi HP, normalmente a intervalli di 10 secondi. Per la Base al momento arriva la sola posizione di riferimento.
 - I perimetri condivisi servono a mappa e preparazione delle tracce. **Valida con la posizione attuale del Rover** verifica geometria e posa a bordo e restituisce un'anteprima. L'operazione lascia la guida sotto controllo manuale.
+- **Riproduzione** usa la stessa connessione diretta tra browser e Rover. Le spunte accanto a orientamento e posizione riportano le verifiche di bordo. Il pannello mostra anche collegamento, traccia e margine, geofence, profilo, RTK FIX, RTCM, IMU e ingresso. La corsa parte con **Avvia riproduzione** e si arresta con **STOP** o **Esc**. La **Vista di guida** legge la geometria e la curvatura calcolate a bordo. [Procedura dalla pagina HP](../README.md#riproduzione)
 
 Per importare vecchi perimetri dal browser, apri la copia precedente con `?locale=1` sullo stesso indirizzo e nello stesso browser in cui erano salvati. Usa **Esporta**, poi **Importa su HP** dalla Mappa Live condivisa. L'importazione salta le geometrie identiche. L'index di riserva sul Rover resta disponibile con `?locale=1`.
 
@@ -74,6 +75,17 @@ bash hub/start-hub.sh
 curl -fsS http://127.0.0.1:8090/healthz
 ```
 
+Per verificare che la ricostruzione abbia incluso l'interfaccia e il modello della Vista di guida, controlla le rotte HTTP dal terminale HP.
+
+```bash
+for asset in riproduzione.html guidance-view.js guidance-chassis.json; do
+  curl -fsS -o /dev/null "http://127.0.0.1:8090/$asset" || break
+  printf '%s OK\n' "$asset"
+done
+```
+
+Il profilo e il controllore web si aggiornano dal repository Rover. L'import di `modules.web_replay` va verificato sul Raspberry prima del riavvio del servizio. [Aggiornare e verificare il Raspberry](https://github.com/st3oleg/boyz-terminator/blob/main/docs/riproduzione-traccia.md#aggiornare-e-verificare-il-raspberry)
+
 Dopo il riavvio del Rover, verifica che il socket sia `active (listening)` prima di aprire la plancia. Esegui `sudo ss -ltnp 'sport = :8080'` per controllare `100.73.187.83:8080` e `127.0.0.1:8080`. Controlla i quattro percorsi con `sudo tailscale serve status`.
 
 Per una prova locale di attivazione, usa `bash deploy/systemd/test-rover-socket.sh` prima di qualsiasi richiesta al Rover. Il test avvia il servizio tramite `/healthz`. Per provare l'avvio a freddo dall'Hub, usa invece **Apri la pagina del Rover** come prima richiesta.
@@ -102,6 +114,7 @@ Prima controlla i file nell'archivio HP. Ripeti il blocco aggiungendo `--move` s
 | Rover con porta chiusa | Sul Rover controlla `systemctl status terminator-rover.socket --no-pager -l` e il log del boot con `sudo journalctl -b -u terminator-rover.socket --no-pager`. |
 | Stato FIX diverso fra plancia e mappa | Sull'HP confronta `curl -fsS http://100.73.187.83:8080/api/map/telemetry` e `curl -fsS http://127.0.0.1:8090/api/v1/map/state`. Cerca `source: live`, `rtk_status` e l'età del fix. |
 | Plancia HP offline o video assente | Verifica l'origine HTTPS configurata, le route Serve sul Rover e i due indirizzi della porta 8080. Controlla separatamente la presenza delle camere collegate. |
+| Riproduzione bloccata o arrestata | Leggi il requisito evidenziato e **Motivo blocco**. Sul Raspberry cerca `[REPLAY]` nel journal di `terminator-rover.service` per vedere motivi di arresto, età dei sensori o tempi della risposta del browser. |
 | Uplink Base HTTP 401 | Verifica le credenziali dell'invio Rover → Base. L'uplink alla Base e la telemetria diretta della mappa HP sono collegamenti distinti. |
 
 ## Stato delle verifiche

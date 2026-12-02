@@ -10,16 +10,37 @@
   <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.min.js"></script>
   <style>
     :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1220;color:#e5edf8}
-    body{max-width:1200px;margin:0 auto;padding:20px;line-height:1.45}
-    nav{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:24px}a{color:#7dd3fc}
+    body{max-width:1800px;margin:0 auto;padding:20px;line-height:1.45}
+    nav{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px}a{color:#7dd3fc}
     h1{margin-bottom:4px}h2{font-size:1.12rem;margin-top:0}
+    #replay-mode{margin:4px 0 16px}
     .muted{color:#a4b2c6}.panel{background:#142033;border:1px solid #30435c;border-radius:12px;padding:18px;margin:16px 0}
     label{display:block;margin:12px 0 5px}select,input,button{font:inherit;padding:9px;border-radius:7px}
     select,input{background:#091523;color:#eef;border:1px solid #496078;max-width:100%}
     button{background:#2563eb;color:white;border:0;cursor:pointer;margin:12px 8px 0 0}
     button.secondary{background:#34465e}button:disabled{opacity:.5;cursor:not-allowed}
     #replay-stop{background:#b91c1c}
-    .manual-directions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:320px}
+    .workspace{display:grid;grid-template-columns:var(--settings-width,calc(50% - 8px)) 16px minmax(0,1fr);align-items:start}
+    .settings-pane,.monitor-pane{min-width:0}
+    .settings-pane .panel:first-child{margin-top:0}
+    .settings-pane input,.settings-pane select{box-sizing:border-box}
+    .settings-pane fieldset{min-width:0}
+    .pane-divider{position:relative;align-self:stretch;cursor:col-resize;touch-action:none;user-select:none;border-radius:4px}
+    .pane-divider::before{content:"";position:absolute;inset:0 auto 0 7px;width:2px;background:#30435c;border-radius:2px}
+    .pane-divider::after{content:"";position:sticky;display:block;top:calc(50vh - 24px);width:6px;height:48px;margin:0 auto;border-radius:4px;background:#6c86a5}
+    .pane-divider:hover::before,.pane-divider:focus-visible::before,.pane-divider[data-dragging]::before{background:#7dd3fc}
+    .pane-divider:focus-visible,.guidance-toggle:focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}
+    .monitor-pane{--monitor-width:min(100%, max(280px, calc(100dvh - 320px)));position:sticky;top:16px;justify-items:center;display:grid;gap:12px}
+    .map-jump{display:none}
+    .manual-panel{box-sizing:border-box;width:var(--monitor-width);min-width:0;margin:0;padding:8px 12px 10px;font-size:.86rem}
+    .manual-panel legend{padding:0 5px;font-weight:600}
+    .manual-content{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 205px),1fr));align-items:center;gap:8px}
+    .manual-panel p{margin:4px 0 8px}
+    .manual-panel #manual-status{margin:8px 0 0}
+    .manual-toolbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-bottom:8px}
+    .manual-toolbar button,.manual-directions button{margin:0;padding:5px 9px;min-height:32px}
+    #manual-stop{background:#b91c1c}
+    .manual-directions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:min(100%, 228px);margin:0 auto}
     .manual-directions button{margin:0;touch-action:none;user-select:none}
     .manual-directions .manual-forward{grid-column:2}
     .manual-directions .manual-left{grid-column:1}
@@ -27,14 +48,28 @@
     .error{color:#fda4af}.ok{color:#86efac}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
     dt{color:#a4b2c6}dd{margin:0;overflow-wrap:anywhere}
     #history{width:100%;min-height:190px}#trace-title:empty{display:none}
-    #geo-map{height:420px;border:1px solid #30435c;border-radius:8px}
-    .map-views{display:grid;grid-template-columns:minmax(0,1.56fr) minmax(0,1fr);gap:14px;margin:12px 0}
-    .map-views:has(#guidance-panel[hidden]){grid-template-columns:minmax(0,1fr)}
-    .guidance-panel{min-width:0;background:#0d192a;border:1px solid #30435c;border-radius:8px;overflow:hidden}
-    .guidance-panel h3{margin:12px 14px 0;font-size:1rem}
-    .guidance-panel p{margin:5px 14px 10px;font-size:.86rem}
-    #guidance-canvas{display:block;width:100%;height:330px}
-    @media (max-width:800px){.map-views{grid-template-columns:minmax(0,1fr)}}
+    .map-stage{position:relative;isolation:isolate;width:var(--monitor-width);aspect-ratio:1}
+    #geo-map{position:absolute;inset:0;border:1px solid #30435c;border-radius:8px;background:#0d192a;z-index:0}
+    .guidance-panel{position:absolute;top:10px;right:10px;z-index:1;box-sizing:border-box;width:min(52%, 180px);aspect-ratio:1;background:#0d192a;border:1px solid #496078;border-radius:8px;overflow:hidden;box-shadow:0 4px 20px #0007}
+    .guidance-panel.is-expanded{width:min(78%, calc(100% - 60px))}
+    .guidance-panel:not([hidden]){display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+    .guidance-header{display:flex;justify-content:space-between;align-items:center;gap:4px;padding:4px 6px}
+    .guidance-header h3{margin:0;font-size:.8rem}
+    .guidance-toggle{flex:none;margin:0;padding:0;width:29px;height:28px;font-size:1.15rem;line-height:1}
+    .guidance-caption{padding:3px 6px}
+    .guidance-caption p{margin:0;font-size:.72rem;overflow-wrap:anywhere}
+    #guidance-metrics:empty{display:none}
+    #guidance-canvas{display:block;width:100%;height:100%;min-height:0}
+    @media (max-height:580px){.monitor-pane{position:static}}
+    @media (max-width:760px){
+      body{padding:12px}
+      .workspace{display:flex;flex-direction:column;gap:12px}
+      .workspace>*{width:100%}
+      .pane-divider{display:none}
+      .monitor-pane{--monitor-width:100%;position:static}
+      .map-jump{display:inline-block;margin-bottom:12px}
+      dl{grid-template-columns:minmax(0,auto) minmax(0,1fr)}
+    }
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.grid>*{min-width:0}
   </style>
   <script src="runtime-config.js"></script>
@@ -43,6 +78,9 @@
   <nav><a href="index.html">Mappa Live</a><a id="replay-teleop" href="autopilota.html" target="_blank" rel="noopener">Autopilota</a><a id="replay-archive" href="registrazioni.html" hidden>Registrazioni</a><a href="vigneto.html">Vigneto</a></nav>
   <h1>Riproduzione traccia</h1>
   <p id="replay-mode" class="muted">Preparazione e anteprima live. Questa pagina non avvia il movimento: i motori restano sotto il controllo manuale.</p>
+  <a class="map-jump" href="#monitor-pane">Vai alla mappa e ai comandi</a>
+  <div class="workspace" id="replay-workspace">
+  <main class="settings-pane" id="settings-pane" aria-label="Impostazioni e passaggi">
   <section class="panel">
     <h2>1. Storico delle tracce</h2>
     <div id="replay-rover-connect">
@@ -86,15 +124,6 @@
       <button id="trace-save" type="button">Salva copia</button>
       <p id="trace-editor-status" role="status">Seleziona una traccia.</p>
     </fieldset>
-    <div class="map-views">
-      <div id="geo-map"></div>
-      <aside class="guidance-panel" id="guidance-panel" hidden aria-labelledby="guidance-heading">
-        <h3 id="guidance-heading">Vista di guida</h3>
-        <p id="guidance-status" class="muted" role="status">In attesa della riproduzione</p>
-        <canvas id="guidance-canvas" aria-label="Vista ravvicinata del Rover, traccia azzurra e direzione richiesta in giallo"></canvas>
-        <p id="guidance-metrics" class="muted"></p>
-      </aside>
-    </div>
     <p id="map-status" class="muted">La mappa satellitare richiede Internet.</p>
     <button id="fence-draw" type="button">Disegna poligono</button>
     <button id="fence-edit" class="secondary" type="button">Modifica vertici</button>
@@ -130,19 +159,6 @@
     <button id="measure-heading" type="button">Misura orientamento GNSS</button>
     <span id="orientation-check" class="muted" role="status">○ Da misurare</span>
     <p id="heading-measurement-status" role="status">In attesa.</p>
-    <fieldset id="replay-manual" hidden>
-      <legend>Comandi manuali</legend>
-      <button id="manual-connect" class="secondary" type="button">Collega Rover</button>
-      <p>Tieni premuta una direzione. Rilascia per fermarti.</p>
-      <div class="manual-directions" id="manual-directions">
-        <button class="manual-forward" type="button" data-drive="forward" disabled>Avanti</button>
-        <button class="manual-left" type="button" data-drive="left" disabled>Sinistra</button>
-        <button type="button" data-drive="reverse" disabled>Indietro</button>
-        <button type="button" data-drive="right" disabled>Destra</button>
-      </div>
-      <button id="manual-stop" type="button" class="secondary" disabled>STOP manuale</button>
-      <p id="manual-status" role="status">Rover scollegato.</p>
-    </fieldset>
   </section>
   <section id="replay-drive" class="panel" hidden>
     <h2>Riproduzione supervisionata</h2>
@@ -179,12 +195,50 @@
       <dt>Attuazione</dt><dd id="replay-actuation">In attesa di validazione.</dd>
     </dl>
   </section>
+  </main>
+  <div class="pane-divider" id="pane-divider" role="separator" aria-label="Larghezza colonna impostazioni" aria-orientation="vertical" aria-controls="settings-pane" aria-valuemin="32" aria-valuemax="68" aria-valuenow="50" tabindex="0"></div>
+  <aside class="monitor-pane" id="monitor-pane" aria-label="Mappa e comandi manuali">
+    <div class="map-stage">
+      <div id="geo-map" aria-label="Mappa della traccia e del geofence"></div>
+      <section class="guidance-panel" id="guidance-panel" hidden aria-labelledby="guidance-heading">
+        <div class="guidance-header">
+          <h3 id="guidance-heading">Vista di guida</h3>
+          <button id="guidance-toggle" class="secondary guidance-toggle" type="button" aria-controls="guidance-panel" aria-expanded="false" aria-label="Ingrandisci Vista di guida" title="Ingrandisci Vista di guida">+</button>
+        </div>
+        <canvas id="guidance-canvas" aria-label="Vista ravvicinata del Rover, traccia azzurra e direzione richiesta in giallo"></canvas>
+        <div class="guidance-caption">
+          <p id="guidance-status" class="muted" role="status">In attesa della riproduzione</p>
+          <p id="guidance-metrics" class="muted"></p>
+        </div>
+      </section>
+    </div>
+    <fieldset id="replay-manual" class="panel manual-panel" hidden>
+      <legend>Comandi manuali</legend>
+      <div class="manual-content">
+        <div>
+          <div class="manual-toolbar">
+            <button id="manual-connect" class="secondary" type="button">Collega Rover</button>
+            <button id="manual-stop" type="button" disabled>STOP manuale</button>
+          </div>
+          <p>Tieni premuta una direzione. Rilascia per fermarti.</p>
+          <p id="manual-status" role="status">Rover scollegato.</p>
+        </div>
+        <div class="manual-directions" id="manual-directions">
+          <button class="manual-forward" type="button" data-drive="forward" disabled>Avanti</button>
+          <button class="manual-left" type="button" data-drive="left" disabled>Sinistra</button>
+          <button type="button" data-drive="reverse" disabled>Indietro</button>
+          <button type="button" data-drive="right" disabled>Destra</button>
+        </div>
+      </div>
+    </fieldset>
+  </aside>
+  </div>
   <dialog id="rover-disconnect-dialog" class="panel" aria-labelledby="rover-disconnect-title">
     <h2 id="rover-disconnect-title">Collegamento Rover interrotto</h2>
     <p id="rover-disconnect-detail"></p>
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=1"></script>
-  <script src="riproduzione.js?v=12"></script>
+  <script src="riproduzione.js?v=13"></script>
 </body>
 </html>

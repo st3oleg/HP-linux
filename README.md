@@ -32,7 +32,7 @@ cd "$HOME/HP-linux" && git switch main && git pull --ff-only origin main && bash
 
 La sequenza si ferma al primo errore. Lo script può chiedere la password di Ubuntu per `sudo` e controlla che l'Hub risponda su `/healthz`. Per chiudere la sessione SSH quando hai finito, usa `exit`.
 
-Per creare l'icona **Avvia Hub Terminator** sul Desktop di Ubuntu, esegui una volta `bash hub/start-hub.sh --install-desktop` e abilita **Consenti avvio** dal menu dell'icona, se richiesto. L'icona usa la configurazione locale, mostra l'esito nel terminale e apre la dashboard in Firefox quando l'hub risponde.
+Per creare l'icona **Avvia Hub Terminator** sul Desktop di Ubuntu, esegui una volta `bash hub/start-hub.sh --install-desktop` e abilita **Consenti avvio** dal menu dell'icona, se richiesto. L'icona ricostruisce l'Hub dai file già presenti sull'HP, mostra l'esito nel terminale e apre la dashboard in Firefox quando l'Hub risponde. Per scaricare una nuova versione, esegui prima `git pull --ff-only origin main`.
 
 La dashboard mostra **HP Ubuntu · Online** quando il servizio web risponde e riesce a leggere PostgreSQL. Se l'HP o il servizio è spento, la pagina non è raggiungibile. Per cambiare il nome della scheda, imposta `HUB_DISPLAY_NAME` nel file locale `hub/.env`.
 
@@ -72,7 +72,9 @@ Dalla Mappa Live, **Riproduzione** apre la pagina dell'HP. Le tracce provengono 
 
 Scegli `GeofenceTOTALEprove` in **Riproduzione** per evidenziarlo in arancione anche in Mappa Live, nello stesso browser. La selezione resta dopo un ricaricamento e si cancella deselezionando il geofence. Il catalogo web conserva `MappaComandoGiusta_1795443596.json`. Le registrazioni spostate nello storico privato restano nel volume `mapdata` e si consultano da terminale.
 
-Nel blocco **Calibra orientamento**, premi **Misura orientamento GNSS** e guida il Rover in avanti in rettilineo per dieci secondi. Fermalo quando richiesto e aspetta la spunta verde a fianco del pulsante. Premi **Valida con la posizione attuale del Rover**. La tolleranza d'ingresso è di 5 m. Quando lo stato indica **Pronto**, premi **Avvia riproduzione** una volta e lascia la pagina aperta. La corsa prosegue anche in secondo piano finché il browser risponde al Rover. Premi **STOP** o **Esc** per terminare. Usa un'area libera, con apparato di taglio scollegato e arresto fisico accessibile.
+Premi **Collega Rover** e usa i **Comandi manuali** sulla stessa pagina. In **Calibra orientamento**, premi **Misura orientamento GNSS** e tieni premuto **Avanti** per guidare in rettilineo per dieci secondi. Attendi la spunta verde a motori fermi, poi premi **Valida con la posizione attuale del Rover**. La tolleranza d'ingresso è di 5 m. Controlla la spunta della posa e lo stato dei singoli requisiti. Quando **Avvia riproduzione** è abilitato, premilo una volta e lascia la pagina aperta. La corsa prosegue anche in secondo piano finché il browser risponde al Rover. Premi **STOP** o **Esc** per terminare. Usa un'area libera, con apparato di taglio scollegato e arresto fisico accessibile.
+
+In caso di arresto, leggi **Motivo blocco** e risolvi il controllo segnalato. **Riprendi traccia** verifica la posa e il raccordo dall'ultimo avanzamento confermato. Se il collegamento è caduto, premi **Collega Rover** nella stessa pagina per recuperare il punto di ripresa e poi **Riprendi traccia**. [Guida e soglie del Rover](https://github.com/st3oleg/boyz-terminator/blob/main/docs/riproduzione-traccia.md)
 
 Per le nuove acquisizioni da Autopilota, il Rover usa le credenziali già configurate per registrare le missioni sull'HP. Se manca una conferma entro 15 secondi, salva la missione nella sua cartella locale e mostra un avviso nella plancia. Il pulsante **Sincronizza nuove missioni** resta disponibile per recuperare questi file. Con `overlayroot`, imposta `ROVER_MISSIONS_DIR` su un percorso scrivibile persistente se vuoi che i salvataggi di emergenza sopravvivano al riavvio.
 
