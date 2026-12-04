@@ -134,7 +134,7 @@
                 <div class="absolute w-0.5 h-full bg-red-500"></div>
             </div>
             <div class="text-[11px] font-mono font-black text-sky-400 mt-1 bg-slate-950/85 px-2.5 py-0.5 rounded-md border border-slate-800 flex items-center gap-2 shadow-lg">
-                <span><span id="heading-deg">000</span>° HEADING</span>
+                <span><span id="heading-deg">—</span> PRUA WT9011DCL</span>
                 <span class="text-slate-600">|</span>
                 <span id="mode-badge" class="text-emerald-400 font-bold uppercase">MANUAL</span>
                 <span class="text-slate-600">|</span>
@@ -424,7 +424,6 @@
         let centerlinePolyline = null;
         let roverLastCoord = null;
         let minimapFollow = true;
-        let currentYaw = 0;
 
         function unfocusInputs(e) {
             if (e.target.tagName !== 'INPUT') {
@@ -501,6 +500,15 @@
         }
 
         // --- WEBSOCKET TELEMETRIA & COMANDI ---
+        function clearAttitude() {
+            document.getElementById('gyro-roll').innerText = '—';
+            document.getElementById('gyro-pitch').innerText = '—';
+            document.getElementById('gyro-horizon').style.transform = '';
+            const badge = document.getElementById('gyro-status-badge');
+            badge.innerText = 'ASSETTO INDISPONIBILE';
+            badge.className = 'text-[8px] font-black tracking-wider';
+        }
+
         function connectWebSocket() {
             const loc = window.location;
             const wsProtocol = loc.protocol === "https:" ? "wss://" : "ws://";
@@ -637,21 +645,23 @@
                             }
                         }
 
-                        // IMU WT61
-                        if (data.imu) {
-                            currentYaw = (data.imu.yaw || 0);
-                            const yawNorm = (currentYaw + 360) % 360;
-                            const pitch = Number(data.imu.pitch || 0);
-                            const roll = Number(data.imu.roll || 0);
+                        const yawNorm = data.imu?.source === 'WT9011DCL' ? data.imu.heading_deg : null;
+                        const headingValid = Number.isFinite(yawNorm);
+                        document.getElementById('heading-deg').innerText = headingValid
+                            ? `${(Math.round(yawNorm) % 360).toString().padStart(3, '0')}°` : '—';
+                        document.getElementById('compass-tape').style.visibility = headingValid ? '' : 'hidden';
 
-                            document.getElementById('heading-deg').innerText = Math.round(yawNorm).toString().padStart(3, '0');
+                        const arrowEl = document.getElementById('rover-arrow');
+                        if (arrowEl) {
+                            arrowEl.style.visibility = headingValid ? '' : 'hidden';
+                            if (headingValid) arrowEl.style.transform = `rotate(${yawNorm}deg)`;
+                        }
+                        if (headingValid) {
                             document.getElementById('compass-tape').style.transform = `translateX(${(yawNorm / 360) * -120}px)`;
+                        }
 
-                            const arrowEl = document.getElementById('rover-arrow');
-                            if (arrowEl) {
-                                arrowEl.style.transform = `rotate(${yawNorm}deg)`;
-                            }
-
+                        const { roll, pitch } = data.imu ?? {};
+                        if (Number.isFinite(roll) && Number.isFinite(pitch)) {
                             document.getElementById('gyro-roll').innerText = `${roll >= 0 ? '+' : ''}${roll.toFixed(1)}°`;
                             document.getElementById('gyro-pitch').innerText = `${pitch >= 0 ? '+' : ''}${pitch.toFixed(1)}°`;
 
@@ -671,6 +681,8 @@
                                 badge.innerText = "● ASSETTO STABILE";
                                 badge.className = "text-[8px] font-black tracking-wider text-emerald-400";
                             }
+                        } else {
+                            clearAttitude();
                         }
 
                         // Recorder Filari
@@ -710,6 +722,10 @@
             };
 
             ws.onclose = () => {
+                document.getElementById('heading-deg').innerText = '—';
+                document.getElementById('compass-tape').style.visibility = 'hidden';
+                document.getElementById('rover-arrow')?.style.setProperty('visibility', 'hidden');
+                clearAttitude();
                 dot.className = "w-2 h-2 rounded-full bg-red-500";
                 statusTxt.innerText = "OFFLINE";
                 statusTxt.className = "text-[10px] font-bold text-red-400";

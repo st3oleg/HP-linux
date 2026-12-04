@@ -540,8 +540,8 @@
           headingMeasurement = data.calibration;
           calibratedOnRover = true;
           markCheck('orientation-check', true, 'Orientamento acquisito a Rover fermo');
-          markCheck('check-orientation', true, 'Direzione GNSS misurata');
-          show('heading-measurement-status', `Orientamento acquisito a bordo · ${headingMeasurement.heading_deg.toFixed(1)}° da nord.`);
+          markCheck('check-orientation', true, 'Riferimento GNSS acquisito, bussola da verificare');
+          show('heading-measurement-status', `Riferimento GNSS acquisito · ${headingMeasurement.heading_deg.toFixed(1)}° da nord.`);
           clearTimeout(calibrationTimer);
           calibrationTimer = setTimeout(() => {
             calibratedOnRover = false;

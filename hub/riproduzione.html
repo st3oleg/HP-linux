@@ -184,9 +184,9 @@
     </div>
   </section>
   <section id="replay-heading-calibration" class="panel" hidden>
-    <h2>Calibra orientamento</h2>
-    <p>Avvia la misura, poi tieni premuto W per guidare il Rover in linea retta per 10 secondi.</p>
-    <button id="measure-heading" type="button">Misura orientamento GNSS</button>
+    <h2>Verifica la bussola WT9011DCL</h2>
+    <p>Avvia la misura, poi tieni premuto W per guidare il Rover in linea retta per 10 secondi. Il Rover confronta il riferimento GNSS con la prua della bussola prima di partire.</p>
+    <button id="measure-heading" type="button">Misura riferimento GNSS</button>
     <span id="orientation-check" class="muted" role="status">○ Da misurare</span>
     <p id="heading-measurement-status" role="status">In attesa.</p>
   </section>
@@ -197,7 +197,7 @@
     <button id="replay-resume" type="button" class="secondary" disabled>Riprendi traccia</button>
     <button id="replay-stop" type="button" disabled>STOP</button>
     <p id="replay-interruptions" class="error" role="alert" hidden></p>
-    <p id="replay-drive-status" role="status">Misura l’orientamento e valida con la posizione attuale del Rover.</p>
+    <p id="replay-drive-status" role="status">Misura il riferimento GNSS per verificare la bussola e valida la posa del Rover.</p>
     <dl id="replay-checks" aria-label="Controlli di avvio">
       <dt>Collegamento Rover</dt><dd id="check-link">○ In attesa</dd>
       <dt>Traccia e margine</dt><dd id="check-mission">○ In attesa</dd>
@@ -205,7 +205,7 @@
       <dt>Profilo motori</dt><dd id="check-profile">○ In attesa</dd>
       <dt>GNSS RTK</dt><dd id="check-rtk">○ In attesa</dd>
       <dt>Correzioni RTCM</dt><dd id="check-rtcm">○ In attesa</dd>
-      <dt>Orientamento GNSS</dt><dd id="check-orientation">○ In attesa</dd>
+      <dt>Bussola WT9011DCL</dt><dd id="check-orientation">○ In attesa</dd>
       <dt>Raccordo / ingresso</dt><dd id="check-alignment">○ In attesa</dd>
     </dl>
   </section>
@@ -215,7 +215,7 @@
     <dl>
       <dt>Missione</dt><dd id="active-mission">—</dd>
       <dt>Motivo blocco</dt><dd id="reason">—</dd>
-      <dt>Orientamento</dt><dd id="heading">—</dd>
+      <dt>Sorgente della prua</dt><dd id="heading">—</dd>
       <dt id="approach-label" hidden>Raccordo</dt><dd id="approach-status" hidden>—</dd>
       <dt>Errore laterale</dt><dd id="cross">—</dd>
       <dt>Distanza dal confine</dt><dd id="clearance">—</dd>
