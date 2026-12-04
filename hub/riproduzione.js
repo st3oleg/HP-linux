@@ -30,6 +30,8 @@
   let selectedSource = null;
   let geoMap = null;
   let geoRoute = null;
+  let roverMarker = null;
+  let roverMarkerTimer = null;
   let editedPoints = null;
   let editTool = null;
   let savingTrace = false;
@@ -72,6 +74,7 @@
   let measurementTimer = null;
   let calibrationTimer = null;
   let calibratedOnRover = false;
+  let stationaryCompass = false;
   const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'alignment'];
 
   let selection = null;
@@ -127,7 +130,7 @@
       || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState);
     const connected = controlSocket?.readyState === WebSocket.OPEN;
     $('replay-join').disabled = $('load').disabled || !canControl || !nearbyJoinSupported || !connected
-      || !calibratedOnRover || controlState !== 'idle';
+      || (!stationaryCompass && !calibratedOnRover) || controlState !== 'idle';
     const stepsConnected = stepSocket?.readyState === WebSocket.OPEN;
     $('manual-connect').disabled = !canControl || manualConnecting || (connected && stepsConnected) || controlState !== 'idle';
     const manualReady = canControl && connected && manualSupported && (controlState === 'measuring'
@@ -350,8 +353,9 @@
     stepConfirmed = false;
     stepSocket.send(JSON.stringify({type: 'motor_step', cmd: manualSteps[direction], command_id: ++stepId}));
     calibratedOnRover = false;
-    markCheck('orientation-check', null, 'Ripeti la misura dopo la guida manuale');
-    markCheck('check-orientation', null, 'Ripeti la misura dopo la guida manuale');
+    const orientationNote = stationaryCompass ? 'Da verificare alla validazione' : 'Ripeti la misura dopo la guida manuale';
+    markCheck('orientation-check', null, orientationNote);
+    markCheck('check-orientation', null, orientationNote);
     show('manual-status', 'Gradino richiesto al Rover…');
     refreshReady();
   }
@@ -373,6 +377,7 @@
       clearTimeout(timeout);
       clearInterval(heartbeat);
       stepSocket = null;
+      clearDriveRover();
       stepBusy = stepConfirmed = false;
       show('drive-sx', '—%');
       show('drive-dx', '—%');
@@ -388,7 +393,9 @@
           show('manual-status', data.detail);
           refreshReady();
         }
-      } else if (data.type === 'telemetry' && data.motors) {
+      } else if (data.type === 'telemetry') {
+        updateDriveRover(data);
+        if (!data.motors) return;
         const {left_pct, right_pct, driver_left_pct, driver_right_pct} = data.motors;
         show('drive-sx', Number.isFinite(driver_left_pct) ? `${driver_left_pct}%` : '—%');
         show('drive-dx', Number.isFinite(driver_right_pct) ? `${driver_right_pct}%` : '—%');
@@ -460,7 +467,7 @@
         clearTimeout(restoreTimer);
         controlSocket = null;
         headingMeasurement = null;
-        calibratedOnRover = runRequested = pauseRequested = false;
+        calibratedOnRover = stationaryCompass = runRequested = pauseRequested = false;
         manualRequested = manualKey = null;
         manualSupported = manualBusy = nearbyJoinSupported = false;
         show('manual-status', 'Rover scollegato.');
@@ -474,7 +481,7 @@
         markCheck('position-check', null, 'Da rivalidare');
         setControlState('idle', previousResumeKey || (runSelection && resumeKey)
           ? 'Collegamento interrotto. Premi Collega Rover per recuperare la ripresa.'
-          : 'Collegamento interrotto. Ripeti la misura per riabilitare l’avvio.');
+          : 'Collegamento interrotto. Ricollega il Rover e valida di nuovo.');
         show('replay-actuation', 'Collegamento interrotto');
         reject(new Error(incompatible ? 'Aggiorna il software del Rover e riprova.'
           : 'Controllo riproduzione non raggiungibile sul Rover.'));
@@ -490,6 +497,8 @@
         if (data.state === 'capabilities') {
           manualSupported = data.manual === true;
           nearbyJoinSupported = data.nearby_join === true;
+          stationaryCompass = data.stationary_compass === true;
+          $('replay-heading-calibration').hidden = stationaryCompass;
           show('manual-status', manualSupported ? 'Rover collegato.' : 'Aggiorna il Rover per i comandi manuali.');
           nextResumeKey = typeof data.resume_key === 'string' ? data.resume_key : null;
           if (previousResumeKey && nextResumeKey) requestRestore();
@@ -939,6 +948,43 @@
       : 'Disegno non disponibile. Puoi importare un GeoJSON.');
     return true;
   }
+  function clearDriveRover() {
+    clearTimeout(roverMarkerTimer);
+    roverMarker?.remove();
+    roverMarker = null;
+  }
+
+  function updateDriveRover({gps, imu, timestamp}) {
+    const {lat, lon, fix_timestamp, rtk_status} = gps ?? {};
+    const fixAge = timestamp / 1000 - fix_timestamp;
+    if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180
+        || !Number.isFinite(fix_timestamp) || !Number.isFinite(fixAge) || fixAge < 0 || fixAge > 1.5
+        || !rtk_status || rtk_status === 'NO FIX' || !ensureMap()) {
+      clearDriveRover();
+      return;
+    }
+    const position = [lat, lon];
+    if (roverMarker) roverMarker.setLatLng(position);
+    else {
+      const icon = L.divIcon({
+        className: 'replay-rover-marker',
+        html: '<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">'
+          + '<circle class="replay-rover-dot" cx="12" cy="12" r="5"/>'
+          + '<path class="replay-rover-arrow" d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      });
+      roverMarker = L.marker(position, {icon, title: 'Posizione Rover', pmIgnore: true, interactive: false}).addTo(geoMap);
+    }
+    const heading = imu?.source === 'WT9011DCL' ? imu.heading_deg : null;
+    const validHeading = Number.isFinite(heading) && heading >= 0 && heading < 360;
+    const element = roverMarker.getElement();
+    element.classList.toggle('has-heading', validHeading);
+    element.firstElementChild.style.transform = validHeading ? 'rotate(' + heading + 'deg)' : '';
+    clearTimeout(roverMarkerTimer);
+    roverMarkerTimer = setTimeout(clearDriveRover, roverLinkDelayMs);
+  }
+
   function normalizeFence(value) {
     let feature = value;
     if (feature?.type === 'FeatureCollection') {
@@ -1300,7 +1346,11 @@
     applyFence(null, localFenceSource, false);
   };
   $('center-trace').onclick = () => {
-    if (geoMap && geoRoute) geoMap.fitBounds(geoRoute.getBounds().pad(0.25), {maxZoom: 19});
+    if (geoMap && geoRoute) {
+      const bounds = geoRoute.getBounds();
+      if (roverMarker) bounds.extend(roverMarker.getLatLng());
+      geoMap.fitBounds(bounds.pad(0.25), {maxZoom: 19});
+    } else if (roverMarker) geoMap.setView(roverMarker.getLatLng(), 19);
     else if (drivePage && geoMap) geoMap.setView([45.9055, 12.438], 18);
     else show('map-status', 'Seleziona prima una traccia con coordinate GPS.');
   };
@@ -1387,16 +1437,20 @@
       for (const id of ['active-mission', 'reason', 'heading', 'cross', 'clearance', 'goal', 'curvature', 'target']) show(id, null);
       if (canControl) {
         show('active-mission', item.filename);
-        if (!calibration || !calibratedOnRover) {
+        if (controlSocket?.readyState !== WebSocket.OPEN) {
+          show('message', 'Premi Collega Rover prima di validare la posa.');
+          return;
+        }
+        if (!stationaryCompass && (!calibration || !calibratedOnRover)) {
           markCheck('position-check', null, 'Prima completa la misura GNSS a Rover fermo');
           show('message', 'Valida dopo la spunta verde accanto a Misura orientamento GNSS.');
           return;
         }
         if (!sendControl(nearby ? 'join_nearby' : 'prepare', {
-          mission: previousTrace.mission, geofence: previousFence,
+          mission: previousTrace.mission, geofence: previousFence, stationary_compass: stationaryCompass,
         })) {
           markCheck('check-link', false, 'WebSocket chiuso');
-          show('message', 'Collegamento interrotto. Ripeti la misura GNSS.');
+          show('message', 'Collegamento interrotto. Ricollega il Rover e valida di nuovo.');
           return;
         }
         candidateRunSelection = {trace: previousTrace, fence: fenceSignature};
@@ -1566,7 +1620,7 @@
   }
   if (shared) {
     $('saved-fences').onchange = openSharedFence;
-    $('replay-heading-calibration').hidden = management;
+    $('replay-heading-calibration').hidden = management || Boolean(canControl);
     $('trace-editor').hidden = false;
     $('measure-heading').onclick = canControl ? measureForReplay : measureHeading;
     $('approach-label').hidden = $('approach-status').hidden = false;
@@ -1655,7 +1709,7 @@
       };
       $('replay-resume').onclick = () => {
         if ($('replay-resume').disabled || document.hidden || !document.hasFocus()) return;
-        if (!sendControl('resume')) {
+        if (!sendControl('resume', {stationary_compass: stationaryCompass})) {
           resumeAvailable = false;
           setControlState('idle', 'Collegamento interrotto.');
           return;

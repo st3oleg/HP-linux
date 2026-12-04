@@ -72,6 +72,9 @@
     .drive-tile{min-width:0;min-height:0;position:relative;overflow:hidden;border:1px solid #30435c;border-radius:10px;background:#101b2c}
     .drive-map{grid-area:1/1}
     .drive-map #geo-map{position:absolute;inset:0;aspect-ratio:auto}
+    .replay-rover-marker svg{display:block;fill:#38bdf8;stroke:#0f172a;stroke-width:1.75;filter:drop-shadow(0 1px 3px #0f172a)}
+    .replay-rover-marker .replay-rover-arrow,.replay-rover-marker.has-heading .replay-rover-dot{display:none}
+    .replay-rover-marker.has-heading .replay-rover-arrow{display:block}
     #drive-map-center{position:absolute;top:8px;right:8px;z-index:1;margin:0}
     .drive-guide{grid-area:1/3}
     .drive-guide .guidance-panel{position:relative;inset:auto;width:100%;height:100%;border:0;cursor:default}
@@ -198,7 +201,7 @@
     <button id="replay-join" type="button" class="secondary" disabled>Aggancia da qui</button>
     <button id="replay-stop" type="button" disabled>STOP</button>
     <p id="replay-interruptions" class="error" role="alert" hidden></p>
-    <p id="replay-drive-status" role="status">Misura il riferimento GNSS per verificare la bussola e valida la posa del Rover.</p>
+    <p id="replay-drive-status" role="status">Collega il Rover, fermalo e valida la posa oppure usa Aggancia da qui.</p>
     <dl id="replay-checks" aria-label="Controlli di avvio">
       <dt>Collegamento Rover</dt><dd id="check-link">○ In attesa</dd>
       <dt>Traccia e margine</dt><dd id="check-mission">○ In attesa</dd>
@@ -266,6 +269,6 @@
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=2"></script>
-  <script src="riproduzione.js?v=23"></script>
+  <script src="riproduzione.js?v=25"></script>
 </body>
 </html>
