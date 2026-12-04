@@ -54,6 +54,7 @@
   let runRequested = false;
   let pauseRequested = false;
   let resumeAvailable = false;
+  let nearbyJoinSupported = false;
   let resumeKey = null;
   let runSelection = null;
   let candidateRunSelection = null;
@@ -125,6 +126,8 @@
     $('measure-heading').disabled = manualBusy || stepBusy || manualConnecting || deletingTrace
       || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState);
     const connected = controlSocket?.readyState === WebSocket.OPEN;
+    $('replay-join').disabled = $('load').disabled || !canControl || !nearbyJoinSupported || !connected
+      || !calibratedOnRover || controlState !== 'idle';
     const stepsConnected = stepSocket?.readyState === WebSocket.OPEN;
     $('manual-connect').disabled = !canControl || manualConnecting || (connected && stepsConnected) || controlState !== 'idle';
     const manualReady = canControl && connected && manualSupported && (controlState === 'measuring'
@@ -459,7 +462,7 @@
         headingMeasurement = null;
         calibratedOnRover = runRequested = pauseRequested = false;
         manualRequested = manualKey = null;
-        manualSupported = manualBusy = false;
+        manualSupported = manualBusy = nearbyJoinSupported = false;
         show('manual-status', 'Rover scollegato.');
         resumeAvailable = false;
         candidateRunSelection = null;
@@ -486,6 +489,7 @@
         acknowledgeRoverTraffic();
         if (data.state === 'capabilities') {
           manualSupported = data.manual === true;
+          nearbyJoinSupported = data.nearby_join === true;
           show('manual-status', manualSupported ? 'Rover collegato.' : 'Aggiorna il Rover per i comandi manuali.');
           nextResumeKey = typeof data.resume_key === 'string' ? data.resume_key : null;
           if (previousResumeKey && nextResumeKey) requestRestore();
@@ -591,8 +595,11 @@
             show('message', `Validata a bordo · ${validation.points_count} punti · ${validation.length_m} m`);
             const radius = meters(validation.entry_radius_m);
             const note = ` · ingresso entro ${radius}`;
-            const approachLabel = validation.resumed ? 'Raccordo di ripresa verificato'
+            let approachLabel = validation.resumed ? 'Raccordo di ripresa verificato'
               : validation.approach ? 'Raccordo rettilineo verificato' : 'Ingresso in traccia verificato';
+            if (Number.isFinite(validation.join_progress_m)) {
+              approachLabel = `Aggancio al metro ${meters(validation.join_progress_m)} della traccia`;
+            }
             drawApproach(validation.approach, approachLabel + note);
             renderGuidance(validation.guidance);
           }
@@ -1365,7 +1372,7 @@
       if (error.name !== 'AbortError') show('fence-save-status', `Salvataggio sul PC non riuscito: ${error.message}`);
     }
   };
-  $('load').onclick = async () => {
+  async function validateSelection({ nearby = false } = {}) {
     if (shared) {
       const item = archivedMissions.find(entry => missionUrl(entry) === $('history').value);
       if (!item || !fence || !selectedTrace || validating) return;
@@ -1385,7 +1392,7 @@
           show('message', 'Valida dopo la spunta verde accanto a Misura orientamento GNSS.');
           return;
         }
-        if (!sendControl('prepare', {
+        if (!sendControl(nearby ? 'join_nearby' : 'prepare', {
           mission: previousTrace.mission, geofence: previousFence,
         })) {
           markCheck('check-link', false, 'WebSocket chiuso');
@@ -1394,7 +1401,8 @@
         }
         candidateRunSelection = {trace: previousTrace, fence: fenceSignature};
         markCheck('position-check', null, 'Verifica a bordo in corso');
-        setControlState('preparing', 'Verifica di posa, sensori, profilo e geofence a bordo…');
+        setControlState('preparing', nearby ? 'Ricerca di un ingresso vicino e verifica del raccordo…'
+          : 'Verifica di posa, sensori, profilo e geofence a bordo…');
         show('message', 'Validazione a bordo in corso…');
         return;
       }
@@ -1437,6 +1445,11 @@
     if (selectedSource === 'PC') message.mission = selectedTrace.mission;
     send(message);
     show('message', 'Validazione in corso…');
+  }
+
+  $('load').onclick = () => validateSelection();
+  $('replay-join').onclick = () => {
+    if (!$('replay-join').disabled) validateSelection({ nearby: true });
   };
   $('unload').onclick = () => send({type: 'replay_unload'});
   window.addEventListener('focus', readSelectedFence);
@@ -1671,7 +1684,7 @@
         }
         if (event.code !== 'Space') return;
         const replayActive = runRequested || controlState === 'running';
-        const replayButton = event.target.closest('#manual-directions button, #replay-start, #replay-resume');
+        const replayButton = event.target.closest('#manual-directions button, #replay-start, #replay-resume, #replay-join');
         if (replayActive || manualBusy || stepBusy || pauseRequested || replayButton) event.preventDefault();
         if (event.repeat) return;
         stopManual();
