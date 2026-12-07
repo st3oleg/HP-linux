@@ -311,9 +311,6 @@
 
     <!-- REGIA CAMERE SECONDARIE (IN ALTO A DESTRA) -->
     <div class="absolute top-3 right-3 z-30 flex flex-col gap-2 w-44">
-        <div class="hud-glass p-1.5 rounded-xl text-center text-[10px] font-mono font-bold text-sky-400">
-            <span>📷 REGIA MULTI-CAM</span>
-        </div>
         <div class="hud-glass p-2 rounded-xl font-mono text-[9px]">
             <div class="flex justify-between items-center text-slate-300">
                 <label for="camera-preset-slider" class="font-bold">IMMAGINE</label>
@@ -332,43 +329,11 @@
 
     <!-- BOX TELEMETRIA GNSS RTK & MINIMAPPA (IN BASSO A DESTRA) -->
     <div class="absolute bottom-4 right-4 z-30 flex flex-col gap-2">
-        <div class="hud-glass p-2.5 rounded-2xl w-64 md:w-72 font-mono shadow-2xl border border-sky-500/30 flex flex-col gap-1.5 text-[10px]">
-            <div class="flex justify-between items-center border-b border-slate-700/80 pb-1">
-                <span class="font-bold text-sky-400 flex items-center gap-1">
-                    <span>📡</span> <span>GNSS RTK ROVER</span>
-                </span>
-                <span id="gps-rtk-pill" class="px-2 py-0.5 rounded text-[9px] font-black bg-slate-800 text-slate-400 border border-slate-700">NO FIX</span>
-            </div>
-
-            <div class="flex flex-col bg-slate-950/70 p-1.5 rounded-lg border border-slate-800 text-[10px] gap-0.5">
-                <div class="flex justify-between">
-                    <span class="text-slate-400">LAT:</span>
-                    <b id="gps-lat" class="text-slate-200">0.0000000°</b>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-slate-400">LON:</span>
-                    <b id="gps-lon" class="text-slate-200">0.0000000°</b>
-                </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-1 text-[9px]">
-                <div class="bg-slate-950/50 p-1 rounded border border-slate-800 flex justify-between">
-                    <span class="text-slate-400">QUOTA:</span>
-                    <b id="gps-alt" class="text-white">-- m</b>
-                </div>
-                <div class="bg-slate-950/50 p-1 rounded border border-slate-800 flex justify-between">
-                    <span class="text-slate-400">SATS:</span>
-                    <b id="gps-sats" class="text-white">--</b>
-                </div>
-                <div class="bg-slate-950/50 p-1 rounded border border-slate-800 flex justify-between">
-                    <span class="text-slate-400">PRECIS.:</span>
-                    <b id="gps-acc" class="text-emerald-400">--</b>
-                </div>
-                <div class="bg-slate-950/50 p-1 rounded border border-slate-800 flex justify-between">
-                    <span class="text-slate-400">VELOCITÀ:</span>
-                    <b id="gps-speed" class="text-sky-300">0.0 km/h</b>
-                </div>
-            </div>
+        <div class="hud-glass p-2.5 rounded-2xl w-64 md:w-72 font-mono shadow-2xl border border-sky-500/30 flex justify-between items-center text-[10px]">
+            <span class="font-bold text-sky-400 flex items-center gap-1">
+                <span>📡</span> <span>GNSS RTK ROVER</span>
+            </span>
+            <span id="gps-rtk-pill" class="px-2 py-0.5 rounded text-[9px] font-black bg-slate-800 text-slate-400 border border-slate-700">NO FIX</span>
         </div>
 
         <!-- MINIMAPPA TATTICA LEAFLET CON FRECCIA DI PRUA -->
@@ -672,37 +637,22 @@
                         // GPS RTK
                         if (data.gps) {
                             const status = data.gps.rtk_status || 'NO FIX';
-                            const sats = data.gps.satellites ?? 0;
                             const lat = data.gps.lat ?? 0;
                             const lon = data.gps.lon ?? 0;
-                            const alt = data.gps.alt ?? 0;
-                            const speed = data.gps.speed_kmh ?? 0;
 
                             const rtkPill = document.getElementById('gps-rtk-pill');
                             rtkPill.innerText = status;
                             document.getElementById('rec-fix-stat').innerText = status;
 
-                            let accStr = "--";
                             if (status === 'FIX') {
                                 rtkPill.className = 'px-2 py-0.5 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-400 border border-emerald-500 shadow-sm shadow-emerald-500/50';
-                                accStr = "±2.0 cm";
                             } else if (status === 'FLOAT') {
                                 rtkPill.className = 'px-2 py-0.5 rounded text-[9px] font-black bg-amber-500/20 text-amber-400 border border-amber-500 shadow-sm shadow-amber-500/50';
-                                accStr = "±35 cm";
                             } else if (status === 'SINGLE') {
                                 rtkPill.className = 'px-2 py-0.5 rounded text-[9px] font-black bg-sky-500/20 text-sky-400 border border-sky-500';
-                                accStr = "±2.5 m";
                             } else {
                                 rtkPill.className = 'px-2 py-0.5 rounded text-[9px] font-black bg-slate-800 text-slate-400 border border-slate-700';
-                                accStr = "--";
                             }
-
-                            document.getElementById('gps-lat').innerText = lat ? `${lat.toFixed(7)}°` : "0.0000000°";
-                            document.getElementById('gps-lon').innerText = lon ? `${lon.toFixed(7)}°` : "0.0000000°";
-                            document.getElementById('gps-alt').innerText = alt ? `${alt.toFixed(1)} m` : "-- m";
-                            document.getElementById('gps-sats').innerText = sats;
-                            document.getElementById('gps-acc').innerText = accStr;
-                            document.getElementById('gps-speed').innerText = `${speed.toFixed(1)} km/h`;
 
                             if (Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) && roverMarker) {
                                 roverLastCoord = [lat, lon];
