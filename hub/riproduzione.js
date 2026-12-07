@@ -7,6 +7,7 @@
   const shared = config.sharedMap === true;
   const management = shared && location.pathname === '/gestione.html';
   const drivePage = shared && !management;
+  const historyLists = management ? [$('history'), $('calibration-history')] : [$('history')];
   const replayProtocol = 'terminator-replay-v3';
   const canControl = drivePage && config.roverHttpsOrigin && location.origin === config.hubWebOrigin;
   const selectionKey = 'terminator-replay-selection';
@@ -82,8 +83,12 @@
     try { selection = JSON.parse(sessionStorage.getItem(selectionKey)); } catch {}
   }
 
+  function selectedHistoryKey() {
+    return historyLists.find(list => list.value)?.value || '';
+  }
+
   function chosenMission() {
-    return archivedMissions.find(item => missionUrl(item) === $('history').value);
+    return archivedMissions.find(item => missionUrl(item) === selectedHistoryKey());
   }
 
   function stored(key) { try { return localStorage.getItem(key); } catch { return null; } }
@@ -143,9 +148,9 @@
       $('replay-stop').disabled = !manualBusy && !stepBusy
         && !['preparing', 'ready', 'running', 'stopping'].includes(controlState);
     }
-    $('history').disabled = savingTrace || deletingTrace;
+    for (const list of historyLists) list.disabled = savingTrace || deletingTrace;
     $('refresh').disabled = deletingTrace;
-    $('delete-trace').disabled = !shared || !$('history').value || savingTrace || deletingTrace || validating
+    $('delete-trace').disabled = !shared || !selectedHistoryKey() || savingTrace || deletingTrace || validating
       || manualBusy || stepBusy || controlState !== 'idle';
     if (management) {
       $('open-replay').disabled = !selectedTrace || !$('saved-fences').value
@@ -712,12 +717,8 @@
       const data = await readHub(archiveUrl);
       if (request !== archiveRequest) return false;
       archivedMissions = data.recordings;
-      await renderHistoryList();
       const saved = archivedMissions.find(item => item.filename === preferredFilename);
-      if (saved) {
-        $('history').value = missionUrl(saved);
-        await selectHistory();
-      }
+      await renderHistoryList(true, saved);
       if (request === archiveRequest) {
         show('history-status', archivedMissions.length
           ? `${archivedMissions.length} tracce nell’archivio HP.`
@@ -733,7 +734,7 @@
 
   async function deleteSelectedTrace() {
     if ($('delete-trace').disabled) return;
-    const key = $('history').value;
+    const key = selectedHistoryKey();
     const item = archivedMissions.find(entry => missionUrl(entry) === key);
     if (!item || !window.confirm(`Eliminare «${item.title}» dall’archivio HP?\n${item.filename}`)) return;
     deletingTrace = true;
@@ -817,15 +818,24 @@
     }
   }
 
-  function renderHistoryList(selectFirst = true) {
-    const previous = $('history').value;
+  function renderHistoryList(selectFirst = true, preferred = null) {
+    const previous = selectedHistoryKey();
     if (shared) {
-      $('history').replaceChildren(new Option('Seleziona una traccia', ''), ...archivedMissions.map(item =>
-        new Option(`${item.title} · ${item.filename} · ${item.points} punti`, missionUrl(item))));
+      const groups = historyLists.map(() => []);
+      for (const item of archivedMissions) {
+        const group = management && /^cal/i.test(item.filename) ? 1 : 0;
+        groups[group].push(new Option(`${item.title} · ${item.filename} · ${item.points} punti`, missionUrl(item)));
+      }
       const saved = archivedMissions.find(item => item.filename === selection?.filename && item.device_id === selection?.device);
-      $('history').value = archivedMissions.some(item => missionUrl(item) === previous) ? previous
-        : (saved ? missionUrl(saved) : (management && selectFirst ? $('history').options[1]?.value || '' : ''));
-      if ($('history').value !== previous || !selectedTrace) return selectHistory();
+      const current = archivedMissions.find(item => missionUrl(item) === previous);
+      const next = preferred || current || saved;
+      const key = next ? missionUrl(next) : (management && selectFirst ? (groups[0][0] || groups[1][0])?.value : '');
+      historyLists.forEach((list, i) => {
+        const options = groups[i];
+        list.replaceChildren(new Option(options.length ? 'Seleziona una traccia' : 'Nessuna traccia', ''), ...options);
+        list.value = options.some(option => option.value === key) ? key : '';
+      });
+      if (selectedHistoryKey() !== previous || !selectedTrace) return selectHistory();
       return;
     }
     const roverGroup = document.createElement('optgroup');
@@ -865,7 +875,7 @@
     refreshReady();
   }
   async function selectHistory() {
-    const key = $('history').value;
+    const key = selectedHistoryKey();
     const request = ++selectionRequest;
     if (hasLoaded) send({type: 'replay_unload'});
     hasLoaded = false;
@@ -1289,7 +1299,14 @@
     if (!send({type: 'replay_history'})) connect();
     else show('history-status', 'Aggiornamento dello storico Rover…');
   };
-  $('history').onchange = selectHistory;
+  for (const list of historyLists) {
+    list.onchange = () => {
+      for (const other of historyLists) {
+        if (other !== list) other.value = '';
+      }
+      return selectHistory();
+    };
+  }
   $('delete-trace').onclick = deleteSelectedTrace;
   $('trace-endpoint').onchange = () => setTraceTool(null, 'Scegli Linea o Ritaglia.');
   $('trace-line-tool').onclick = () => activateTraceTool('line');
@@ -1432,7 +1449,7 @@
   };
   async function validateSelection({ nearby = false } = {}) {
     if (shared) {
-      const item = archivedMissions.find(entry => missionUrl(entry) === $('history').value);
+      const item = chosenMission();
       if (!item || !fence || !selectedTrace || validating) return;
       const previousTrace = selectedTrace;
       const previousFence = fence;
@@ -1641,6 +1658,8 @@
       show('page-title', 'Gestione tracce');
       show('replay-mode', 'Prepara e conferma la traccia e il geofence per passare a Riproduzione.');
       for (const id of ['load', 'position-check', 'replay-live-status']) $(id).hidden = true;
+      show('history-label', 'Tracce da ripetere');
+      $('calibration-column').hidden = false;
       $('open-replay').hidden = $('management-status').hidden = false;
       show('management-status', 'Scegli una traccia e un geofence salvato. Salva eventuali modifiche prima di continuare.');
       $('open-replay').onclick = () => {

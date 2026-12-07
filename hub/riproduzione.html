@@ -42,7 +42,7 @@
     .badge{display:inline-block;border-radius:6px;padding:4px 9px;background:#374151}
     .error{color:#fda4af}.ok{color:#86efac}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
     dt{color:#a4b2c6}dd{margin:0;overflow-wrap:anywhere}
-    #history{width:100%;min-height:190px}#trace-title:empty{display:none}
+    .history-lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}.history-lists>div{min-width:0}.history-lists select{width:100%;min-height:190px}#trace-title:empty{display:none}
     #geo-map{grid-column:1/-1;min-width:0;border:1px solid #30435c;border-radius:8px;background:#0d192a;z-index:0}
     .guidance-panel{position:absolute;right:0;bottom:0;z-index:1;box-sizing:border-box;width:40%;height:40%;background:#0d192a;border:1px solid #496078;border-radius:8px;overflow:hidden;box-shadow:0 4px 20px #0007;cursor:pointer}
     .guidance-panel:not([hidden]){display:grid;grid-template-rows:auto minmax(0,1fr) auto}
@@ -127,8 +127,16 @@
       </div>
       <p class="muted">I file selezionati restano nel browser durante la consultazione.</p>
     </div>
-    <label for="history">Registrazioni disponibili</label>
-    <select id="history" size="8"><option value="">Caricamento delle registrazioni…</option></select>
+    <div class="history-lists">
+      <div>
+        <label id="history-label" for="history">Registrazioni disponibili</label>
+        <select id="history" size="8"><option value="">Caricamento delle registrazioni…</option></select>
+      </div>
+      <div id="calibration-column" hidden>
+        <label for="calibration-history">Tracce di calibrazione</label>
+        <select id="calibration-history" size="8"></select>
+      </div>
+    </div>
     <button id="refresh" class="secondary" type="button">Aggiorna storico Rover</button>
     <button id="delete-trace" type="button" disabled hidden>Elimina traccia</button>
     <p id="history-status" class="muted" role="status">In attesa delle registrazioni.</p>
@@ -270,6 +278,6 @@
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=2"></script>
-  <script src="riproduzione.js?v=26"></script>
+  <script src="riproduzione.js?v=27"></script>
 </body>
 </html>
