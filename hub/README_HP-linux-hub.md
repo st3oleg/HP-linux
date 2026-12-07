@@ -1,0 +1,45 @@
+# hub
+
+## Navigazione per l’IA
+
+Per avvio del Rover e stato dei dispositivi apri [dashboard.html](dashboard.html), poi [app.py](app.py). Per la Base apri [collect_base.py](collect_base.py). Per missioni e mappe condivise segui [recordings.py](recordings.py) e [map_store.py](map_store.py). Per la riproduzione apri [riproduzione.js](riproduzione.js) e la [guida Rover](../../boyz-terminator-main/docs/riproduzione-traccia.md). Per servizi e schema PostgreSQL consulta [compose.yaml](compose.yaml) e [init.sql](init.sql).
+
+[Indice della cartella superiore](../README_HP-linux.md).
+
+## Inventario della cartella
+
+### File
+
+- [.gitignore](.gitignore)
+- [app.py](app.py)
+- [autopilota.html](autopilota.html)
+- [collect_base.py](collect_base.py)
+- [compose.yaml](compose.yaml)
+- [dashboard-background.png](dashboard-background.png)
+- [dashboard.html](dashboard.html)
+- [demo.py](demo.py)
+- [device_config.py](device_config.py)
+- [Dockerfile](Dockerfile)
+- [Dockerfile.dockerignore](Dockerfile.dockerignore)
+- [guidance-chassis.json](guidance-chassis.json)
+- [guidance-view.js](guidance-view.js)
+- [impostazioni_widgets.html](impostazioni_widgets.html)
+- [index.html](index.html)
+- [init.sql](init.sql)
+- [map_store.py](map_store.py)
+- [recordings.py](recordings.py)
+- [registrazioni.html](registrazioni.html)
+- [requirements.txt](requirements.txt)
+- [riproduzione.html](riproduzione.html)
+- [riproduzione.js](riproduzione.js)
+- [scatter_analysis.html](scatter_analysis.html)
+- [setup_base.py](setup_base.py)
+- [setup_demo.py](setup_demo.py)
+- [setup_rover.py](setup_rover.py)
+- [start-hub.sh](start-hub.sh)
+- [vigneto.html](vigneto.html)
+- [vineyard.js](vineyard.js)
+
+### Cartelle di servizio
+
+- [__pycache__/](__pycache__/) contiene metadati o file generati localmente.

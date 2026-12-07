@@ -91,3 +91,25 @@ Per usare l'avvio supervisionato dalla pagina, aggiorna sia l'HP sia il Rover. I
 ## Sviluppi futuri
 
 Aggiungere un registro degli accessi separato dalle schede dei dispositivi. Partire dagli accessi alla dashboard dell'HP e registrare l'identità disponibile, il servizio e l'ora. In seguito, raccogliere gli eventi dai servizi del Rover e delle antenne per coprire anche gli accessi diretti. Definire chi può consultare il registro e per quanto tempo conservarlo. Guida e correzioni RTCM continuano a usare i loro collegamenti diretti.
+
+## Navigazione per l’IA
+
+Per procedure e diagnosi apri l’indice di **docs**. Per modificare API, dashboard, registrazioni o mappa condivisa apri l’indice di **hub**.
+
+[Indice della cartella superiore](../README_Terminator.md).
+
+## Inventario della cartella
+
+### Sottocartelle
+
+- [docs/](docs/README_HP-linux-docs.md)
+- [hub/](hub/README_HP-linux-hub.md)
+- [schemas/](schemas/README_HP-linux-schemas.md)
+
+### File
+
+- [.gitattributes](.gitattributes)
+
+### Cartelle di servizio
+
+- [.git/](.git/) contiene metadati o file generati localmente.
