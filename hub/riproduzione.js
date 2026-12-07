@@ -11,6 +11,7 @@
   const replayProtocol = 'terminator-replay-v3';
   const canControl = drivePage && config.roverHttpsOrigin && location.origin === config.hubWebOrigin;
   const selectionKey = 'terminator-replay-selection';
+  const diagnosticsKey = 'terminator-replay-diagnostics';
   const entryRadius = 5;
   const archiveUrl = '/api/v1/recordings';
   const perimeterUrl = '/api/v1/map/perimeters';
@@ -79,8 +80,44 @@
   const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'alignment'];
 
   let selection = null;
+  let diagnostics = [];
+  let diagnosticsSaved = true;
   if (shared) {
     try { selection = JSON.parse(sessionStorage.getItem(selectionKey)); } catch {}
+  }
+  if (drivePage) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(diagnosticsKey));
+      if (Array.isArray(saved)) diagnostics = saved;
+    } catch {}
+  }
+
+  function missionDiagnostics() {
+    return diagnostics.filter(entry => entry?.filename === selection?.filename && entry?.device === selection?.device);
+  }
+
+  function recordDiagnostics(data) {
+    if (!drivePage || !selection?.filename) return;
+    diagnostics = [...diagnostics, {
+      filename: selection.filename, device: selection.device, geofence: selection.fence?.properties?.name,
+      ended_at: new Date().toISOString(), stop: data.detail, interruptions: data.interruptions,
+      ...data.diagnostics,
+    }].slice(-30);
+    try {
+      localStorage.setItem(diagnosticsKey, JSON.stringify(diagnostics));
+      diagnosticsSaved = true;
+    } catch {
+      diagnosticsSaved = false;
+    }
+    renderDiagnostics();
+  }
+
+  function renderDiagnostics() {
+    const count = missionDiagnostics().length;
+    $('replay-diagnostics-download').disabled = count === 0;
+    show('replay-diagnostics-status', !diagnosticsSaved ? 'Registro in memoria. Scaricalo prima di chiudere la pagina.'
+      : count ? `Registrazione errori automatica · ${count} tentativi salvati in questo browser.`
+        : 'Registrazione errori automatica attiva.');
   }
 
   function selectedHistoryKey() {
@@ -467,7 +504,10 @@
       };
       socket.onclose = () => {
         stepSocket?.close();
-        if (['running', 'stopping'].includes(controlState)) guidanceView?.update(null, 'Collegamento interrotto');
+        if (['running', 'stopping'].includes(controlState)) {
+          recordDiagnostics({detail: 'Collegamento interrotto prima del resoconto del Rover'});
+          guidanceView?.update(null, 'Collegamento interrotto');
+        }
         clearTimeout(timeout);
         clearTimeout(measurementTimer);
         clearTimeout(calibrationTimer);
@@ -590,6 +630,7 @@
             show('message', 'Validazione a bordo bloccata.');
             show('reason', data.detail);
           } else if (data.state === 'stopped') {
+            if (data.diagnostics || ['running', 'stopping'].includes(controlState)) recordDiagnostics(data);
             guidanceView?.update(data.view, detail);
             markCheck('position-check', null, 'Da rivalidare prima di ripartire');
             show('reason', paused ? 'Pausa operatore' : data.detail);
@@ -1555,6 +1596,16 @@
     $('drive-toolbar').append($('replay-stop'));
     $('drive-scroll').append($('fence-status'), $('replay-heading-calibration'), $('replay-live-actions'),
       $('replay-drive'), $('replay-live-status'));
+    renderDiagnostics();
+    $('replay-diagnostics-download').onclick = () => {
+      const blob = new Blob([JSON.stringify(missionDiagnostics(), null, 2)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `diagnostica-${selection.filename}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
     $('guidance-center').onclick = () => guidanceView?.center();
     $('drive-guide').addEventListener('wheel', event => {
       if (!guidanceView || event.ctrlKey) return;

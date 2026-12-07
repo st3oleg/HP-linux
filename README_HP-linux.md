@@ -74,6 +74,8 @@ Per correggere una traccia selezionala e usa **Modifica traccia** sulla mappa. C
 
 Dalla Mappa Live, apri **Gestione** per scegliere una missione, modificarla o eliminarla e scegliere o salvare il geofence. Premi **Valida e vai a Riproduzione**. L’Hub verifica che il percorso stia nel perimetro salvato e invia la coppia approvata al Rover tramite il token del dispositivo. Se hai modificato la traccia o il geofence, salva prima la copia. **Torna a Gestione** permette di cambiare la selezione. Per recuperare una registrazione già salvata a bordo, usa **Sincronizza nuove missioni** in Registrazioni. Il download delle tracce è disponibile in Registrazioni anche a Rover spento.
 
+In **Riproduzione**, la registrazione errori è automatica. A fine corsa o dopo **STOP**, **Scarica registro errori** esporta il resoconto dei tentativi salvati in questo browser per la missione selezionata. Il Rover conserva separatamente i log di guida campionati.
+
 Scegli `GeofenceTOTALEprove` in **Gestione** per evidenziarlo in arancione anche in Mappa Live, nello stesso browser. Il catalogo web conserva `MappaComandoGiusta_1795443596.json`. Le registrazioni spostate nello storico privato restano nel volume `mapdata` e si consultano da terminale.
 
 Riproduzione mostra mappa, Vista di guida 3D, **WASD** con il PWM effettivo SX/DX e controlli scorrevoli. Trascina i due divisori per ridimensionare i quattro riquadri. Usa la rotella sulla mappa o sulla Vista 3D per lo zoom. Ogni vista ha il suo pulsante **Centra**. **STOP** resta visibile mentre scorri i controlli in basso a destra.
