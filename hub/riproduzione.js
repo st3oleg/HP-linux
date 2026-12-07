@@ -118,6 +118,7 @@
   }
   function refreshReady() {
     $('load').disabled = !(selectedTrace && fence && !validating && (shared || ws?.readyState === WebSocket.OPEN))
+      || (drivePage && !selection?.hub_selection)
       || (shared && (undoTrace.length > 0 || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState)));
     $('save-pc-fence').disabled = !fence;
     $('save-rover-fence').disabled = !(fence && (shared || ws?.readyState === WebSocket.OPEN));
@@ -153,7 +154,8 @@
     $('delete-trace').disabled = !shared || !selectedHistoryKey() || savingTrace || deletingTrace || validating
       || manualBusy || stepBusy || controlState !== 'idle';
     if (management) {
-      $('open-replay').disabled = !selectedTrace
+      $('open-replay').disabled = !selectedTrace || !$('saved-fences').value
+        || !fenceSignature || fenceSignature !== savedFenceSignature || validating
         || savingTrace || deletingTrace || undoTrace.length > 0;
     }
   }
@@ -791,25 +793,13 @@
   }
 
   function clearSharedFence() {
-    rememberSharedFence('');
+    if (management) setSharedFenceSelection();
+    else $('saved-fences').value = '';
     importedFence = null;
     savedFenceSignature = null;
     fenceOverride = false;
     applyFence(null, 'Scegli un geofence dall’archivio HP.');
     updateDriveSelection();
-  }
-
-  function rememberSharedFence(id) {
-    if (management) {
-      setSharedFenceSelection(id);
-    } else {
-      $('saved-fences').value = id;
-      if (selection) {
-        selection.geofence = id;
-        try { sessionStorage.setItem(selectionKey, JSON.stringify(selection)); }
-        catch (error) { console.warn('Geofence non conservato nella scheda:', error); }
-      }
-    }
   }
 
   function openSharedFence() {
@@ -822,7 +812,7 @@
       localFenceSource = 'Geofence caricato dall’archivio HP.';
       $('fence-name').value = feature.properties?.name || 'Geofence_1';
       readSelectedFence();
-      rememberSharedFence($('saved-fences').value);
+      if (management) setSharedFenceSelection($('saved-fences').value);
       updateDriveSelection();
       refreshReady();
     } catch (error) {
@@ -1463,7 +1453,7 @@
   async function validateSelection({ nearby = false } = {}) {
     if (shared) {
       const item = chosenMission();
-      if (!item || !fence || !selectedTrace || validating) return;
+      if (!item || !fence || !selectedTrace || validating || (drivePage && !selection?.hub_selection)) return;
       const previousTrace = selectedTrace;
       const previousFence = fence;
       const calibration = headingMeasurement;
@@ -1485,7 +1475,7 @@
           return;
         }
         if (!sendControl(nearby ? 'join_nearby' : 'prepare', {
-          mission: previousTrace.mission, geofence: previousFence, stationary_compass: stationaryCompass,
+          hub_selection: selection.hub_selection, stationary_compass: stationaryCompass,
         })) {
           markCheck('check-link', false, 'WebSocket chiuso');
           show('message', 'Collegamento interrotto. Ricollega il Rover e valida di nuovo.');
@@ -1563,9 +1553,7 @@
     $('drive-nav').hidden = $('drive-board').hidden = false;
     $('drive-map').prepend($('geo-map'));
     $('drive-toolbar').append($('replay-stop'));
-    const fencePicker = document.createElement('section');
-    fencePicker.append($('replay-fence-label'), $('saved-fences'), $('refresh-fences'), $('fence-status'));
-    $('drive-scroll').append(fencePicker, $('replay-heading-calibration'), $('replay-live-actions'),
+    $('drive-scroll').append($('fence-status'), $('replay-heading-calibration'), $('replay-live-actions'),
       $('replay-drive'), $('replay-live-status'));
     $('guidance-center').onclick = () => guidanceView?.center();
     $('drive-guide').addEventListener('wheel', event => {
@@ -1670,23 +1658,42 @@
     if (management) {
       document.title = 'Gestione tracce · Terminator';
       show('page-title', 'Gestione tracce');
-      show('replay-mode', 'Prepara la traccia per passare a Riproduzione.');
+      show('replay-mode', 'Scegli la traccia e il geofence da validare sull’Hub.');
       for (const id of ['load', 'position-check', 'replay-live-status']) $(id).hidden = true;
       show('history-label', 'Tracce da ripetere');
       $('calibration-column').hidden = false;
       $('open-replay').hidden = $('management-status').hidden = false;
-      show('management-status', 'Scegli una traccia e salva eventuali modifiche prima di continuare.');
-      $('open-replay').onclick = () => {
+      show('management-status', 'Scegli una traccia e un geofence salvato.');
+      show('open-replay', 'Valida e vai a Riproduzione');
+      $('open-replay').onclick = async () => {
         const item = chosenMission();
-        if (!item || $('open-replay').disabled) return;
+        const feature = sharedFences[$('saved-fences').selectedIndex - 1];
+        if (!item || !feature || $('open-replay').disabled) return;
+        const confirmedTrace = selectedTrace;
+        const confirmedFence = fence;
+        validating = true;
+        refreshReady();
+        show('management-status', 'Verifica della traccia e del geofence in corso…');
         try {
+          const result = await readHub(archiveUrl + '/selection', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Map-Action': 'approve-replay-selection'},
+            body: JSON.stringify({filename: item.filename, device_id: item.device_id, geometry: feature.geometry}),
+          });
+          if (selectedTrace !== confirmedTrace || fence !== confirmedFence) {
+            throw new Error('La selezione è cambiata. Valida di nuovo.');
+          }
+          if (!result.ok || !result.hub_selection) throw new Error(result.detail || 'Selezione non approvata.');
           sessionStorage.setItem(selectionKey, JSON.stringify({
             filename: item.filename, device: item.device_id,
-            geofence: fenceSignature === savedFenceSignature ? $('saved-fences').value : ''
+            fence: confirmedFence, hub_selection: result.hub_selection,
           }));
           location.assign('riproduzione.html');
-        } catch {
-          show('management-status', 'Il browser non ha conservato la selezione. Abilita la memoria della scheda e riprova.');
+        } catch (error) {
+          show('management-status', error.message);
+        } finally {
+          validating = false;
+          refreshReady();
         }
       };
     }
@@ -1808,8 +1815,20 @@
     show('use-map-fence', 'Carica un’area della Mappa Live');
     show('save-rover-fence', 'Salva come nuovo geofence su HP');
     show('fence-save-status', 'Il geofence viene aggiunto ai perimetri condivisi della Mappa Live.');
-    show('replay-fence-label', drivePage ? 'Geofence di riproduzione' : 'Geofence salvati su HP');
-    Promise.all([loadSharedMissions(), loadSharedFences({openSelected: true})]).then(() => {
+    show('replay-fence-label', 'Geofence salvati su HP');
+    if (drivePage) {
+      if (selection?.hub_selection && selection.fence) {
+        try {
+          const approved = normalizeFence(selection.fence);
+          applyFence(approved, `Geofence di riproduzione: ${approved.properties?.name || 'approvato in Gestione'}`);
+        } catch (error) {
+          show('fence-status', error.message);
+        }
+      } else {
+        show('fence-status', 'Torna a Gestione per scegliere e validare il geofence.');
+      }
+    }
+    Promise.all([loadSharedMissions(), management && loadSharedFences({openSelected: true})]).then(() => {
       updateDriveSelection();
       if (drivePage && geoRoute) $('center-trace').click();
     });

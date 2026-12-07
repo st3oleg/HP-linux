@@ -42,6 +42,64 @@ def canonical_mission(mission):
     return json.dumps(mission, allow_nan=False, sort_keys=True, separators=(",", ":"))
 
 
+def replay_coordinate(point):
+    lon, lat = point[:2]
+    if (type(lon) not in (int, float) or type(lat) not in (int, float)
+            or not (-180 <= lon <= 180 and -90 <= lat <= 90)):
+        raise ValueError("Coordinate fuori intervallo")
+    return lon, lat
+
+
+def segments_touch(a, b, c, d):
+    def cross(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    def between(p, q, r):
+        return all(min(x, y) <= z <= max(x, y) for x, y, z in zip(p, q, r))
+
+    ab_c, ab_d, cd_a, cd_b = cross(a, b, c), cross(a, b, d), cross(c, d, a), cross(c, d, b)
+    return ((ab_c * ab_d < 0 and cd_a * cd_b < 0)
+            or (ab_c == 0 and between(a, b, c)) or (ab_d == 0 and between(a, b, d))
+            or (cd_a == 0 and between(c, d, a)) or (cd_b == 0 and between(c, d, b)))
+
+
+def validate_replay_perimeter(mission, feature):
+    geometry = feature["geometry"]
+    rings = geometry.get("coordinates")
+    if geometry.get("type") != "Polygon" or not isinstance(rings, list) or len(rings) != 1:
+        raise ValueError("Scegli un poligono semplice senza fori")
+    if not isinstance(rings[0], list) or not 4 <= len(rings[0]) <= 1001:
+        raise ValueError("Numero di vertici del geofence non valido")
+    ring = [replay_coordinate(point) for point in rings[0]]
+    edges = list(zip(ring, ring[1:]))
+    if ring[0] != ring[-1] or len(set(ring[:-1])) != len(edges):
+        raise ValueError("Geofence aperto o con vertici ripetuti")
+    for i, (a, b) in enumerate(edges):
+        for j in range(i + 2, len(edges)):
+            if (i, j) != (0, len(edges) - 1) and segments_touch(a, b, *edges[j]):
+                raise ValueError("Geofence auto-intersecante")
+
+    points = mission["points"]
+    if not 2 <= len(points) <= 10_000:
+        raise ValueError("La traccia deve contenere da 2 a 10000 punti")
+    path = []
+    for index, point in enumerate(points, 1):
+        waypoint = mission.get("path_kind") == "edited" and point.get("kind") == "waypoint"
+        if not waypoint and point.get("rtk_status") != "FIX":
+            raise ValueError(f"Il punto {index} non ha RTK FIX")
+        x, y = replay_coordinate((point["lon"], point["lat"]))
+        crossings = sum((ay > y) != (by > y) and x < ax + (bx - ax) * (y - ay) / (by - ay)
+                        for (ax, ay), (bx, by) in edges)
+        if not crossings % 2:
+            raise ValueError(f"Il punto {index} è fuori dal geofence selezionato")
+        path.append((x, y))
+    if len(set(path)) < 2:
+        raise ValueError("La traccia non contiene due posizioni distinte")
+    for index, (a, b) in enumerate(zip(path, path[1:]), 1):
+        if any(segments_touch(a, b, c, d) for c, d in edges):
+            raise ValueError(f"Il tratto {index}–{index + 1} tocca o attraversa il geofence")
+
+
 def register_recordings(app, here, devices, connect):
     sources = {
         device_id: device["dashboard_url"]
@@ -131,6 +189,46 @@ def register_recordings(app, here, devices, connect):
             )
         except (OSError, HTTPException, ValueError, RecursionError):
             return jsonify(error="rover_unavailable"), 502
+        return jsonify(result)
+
+    @app.post("/api/v1/recordings/selection")
+    def approve_selection():
+        if request.headers.get("X-Map-Action") != "approve-replay-selection":
+            return jsonify(error="invalid_action"), 403
+        data = request.get_json(silent=True)
+        if (not isinstance(data, dict) or not isinstance(data.get("device_id"), str)
+                or not valid_filename(data.get("filename")) or not isinstance(data.get("geometry"), dict)):
+            return jsonify(error="invalid_selection"), 400
+        rover_id = next(iter(sources), None) if len(sources) == 1 else None
+        if rover_id is None:
+            return jsonify(ok=False, detail="Configura un solo Rover per la riproduzione dall’Hub"), 503
+        with closing(connect()) as db:
+            ensure_archive(db)
+            row = db.execute(
+                "SELECT mission FROM active_recordings WHERE device_id = ? AND filename = ?",
+                (data["device_id"], data["filename"]),
+            ).fetchone()
+            perimeter = None
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'perimeters'").fetchone():
+                perimeter = db.execute("SELECT collection FROM perimeters WHERE id = 1").fetchone()
+        if row is None:
+            return jsonify(ok=False, detail="Traccia non presente nell’archivio HP")
+        features = json.loads(perimeter[0])["features"] if perimeter is not None else []
+        feature = next((f for f in features if f["geometry"] == data["geometry"]), None)
+        if feature is None:
+            return jsonify(ok=False, detail="Il geofence è cambiato o non è salvato. Aggiorna l’elenco.")
+        mission = json.loads(row[0])
+        try:
+            validate_replay_perimeter(mission, feature)
+        except (ValueError, KeyError, TypeError) as exc:
+            return jsonify(ok=False, detail=str(exc))
+        body = json.dumps({"mission": mission, "geofence": feature}, allow_nan=False,
+                          separators=(",", ":")).encode()
+        try:
+            result = read_rover(sources[rover_id], "/api/replay/selection", 65536,
+                                body=body, token=devices[rover_id]["token"])
+        except (OSError, HTTPException, ValueError, RecursionError):
+            return jsonify(ok=False, detail="Invio al Rover non riuscito. Verifica collegamento e aggiornamenti.")
         return jsonify(result)
 
     @app.get("/gestione.html")
