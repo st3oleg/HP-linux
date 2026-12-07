@@ -303,6 +303,7 @@
     $('replay-start').disabled = state !== 'ready' || runRequested;
     $('replay-stop').disabled = !['preparing', 'ready', 'running', 'stopping'].includes(state);
     show('replay-drive-status', detail);
+    if (state !== 'running') $('replay-drive-alert').hidden = true;
     show('replay-actuation', state === 'running' ? 'Riproduzione in corso'
       : state === 'stopping' ? 'Arresto richiesto' : 'Trazione automatica ferma');
     if (['ready', 'running'].includes(state)) show('reason', null);
@@ -489,6 +490,13 @@
       socket.onmessage = event => {
         const data = JSON.parse(event.data);
         if (data.type !== 'replay_control') return;
+        if (data.state === 'drive_alert') {
+          if (controlState === 'running') {
+            show('replay-drive-alert', data.detail);
+            $('replay-drive-alert').hidden = !data.detail;
+          }
+          return;
+        }
         if (data.state === 'guidance_view') {
           if (controlState === 'running') guidanceView?.update(data.view);
           return;

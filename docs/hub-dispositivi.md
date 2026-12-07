@@ -13,7 +13,7 @@ L'HP Ubuntu ospita le pagine web e i dati condivisi. Sul Lenovo apri [Hub dispos
 | Vigneto | `/vigneto.html` | Rilievo del vigneto e anteprima dei filari. |
 | Registrazioni | `/registrazioni.html` | Consultazione, download e sincronizzazione delle missioni. |
 | Gestione | `/gestione.html` | Scelta, modifica ed eliminazione delle tracce, gestione geofence e conferma della coppia per Riproduzione. |
-| Riproduzione | `/riproduzione.html` | Quattro riquadri ridimensionabili per mappa, Vista di guida, comandi motori, calibrazione e guida supervisionata. |
+| Riproduzione | `/riproduzione.html` | Quattro riquadri ridimensionabili per mappa con prua, Vista di guida, comandi motori e guida supervisionata. |
 | Autopilota | `/autopilota.html` | Plancia di teleoperazione, video e salvataggio delle missioni. |
 
 Il vecchio indirizzo HP `/missioni.html` reindirizza a Registrazioni. I segnalibri di Vigneto devono usare `/vigneto.html`. Il server locale del PC continua a generare i mondi Webots dai rilievi esportati. Le pagine Camera singole restano strumenti di prova sul Rover. La vecchia plancia del Rover rimane disponibile finché il collaudo della plancia HP è completo.
@@ -27,7 +27,7 @@ PostgreSQL conserva gli eventi nel volume Docker `pgdata`. Il volume `mapdata` c
 - La Mappa sull'HP legge `/api/map/telemetry` sul Rover e indica la fonte del dato. Se la richiesta non riesce, può mostrare l'ultimo campione archiviato. Il Rover calcola l'età del fix. Il pallino del Rover passa davanti al marcatore dell'antenna nelle sovrapposizioni. Il collettore Base fornisce la sua posizione di riferimento. Le correzioni RTCM seguono il collegamento diretto Base–Rover.
 - In **Analisi Scatter → Avvia**, il Rover raccoglie al massimo un campione valido per secondo GNSS. Tiene in memoria gli ultimi 900 campioni e l'HP può recuperare quelli arretrati dopo un ritardo. **Ultimi 15 minuti** legge lo storico degli eventi HP, normalmente a intervalli di 10 secondi. Per la Base al momento arriva la sola posizione di riferimento.
 - I perimetri condivisi servono a mappa e preparazione delle tracce. **Valida con la posizione attuale del Rover** verifica geometria e posa a bordo e restituisce un'anteprima. L'operazione lascia la guida sotto controllo manuale.
-- **Riproduzione** usa una connessione diretta tra browser e Rover. Le spunte riportano collegamento, posizione, traccia e margine, geofence, profilo, RTK FIX, RTCM, orientamento dai FIX e ingresso. La corsa parte con **Avvia riproduzione**, va in pausa con **Spazio** e si arresta con **STOP** o **Esc**. La **Vista di guida** mostra la geometria e la curvatura calcolate a bordo. [Procedura dalla pagina HP](../README.md#riproduzione)
+- **Riproduzione** usa una connessione diretta tra browser e Rover. Le spunte riportano collegamento, posizione, traccia e margine, geofence, profilo, RTK FIX, RTCM, prua WT9011DCL e ingresso. Il Rover verifica la posa con due FIX a motori fermi. La corsa parte con **Avvia riproduzione**, va in pausa con **Spazio** e si arresta con **STOP** o **Esc**. La **Vista di guida** mostra la geometria e la curvatura calcolate a bordo. [Procedura dalla pagina HP](../README.md#riproduzione)
 
 Per importare vecchi perimetri dal browser, apri la copia precedente con `?locale=1` sullo stesso indirizzo e nello stesso browser in cui erano salvati. Usa **Esporta**, poi **Importa su HP** dalla Mappa Live condivisa. L'importazione salta le geometrie identiche. L'index di riserva sul Rover resta disponibile con `?locale=1`.
 
