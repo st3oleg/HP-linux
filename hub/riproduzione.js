@@ -664,7 +664,7 @@
             let approachLabel = validation.resumed ? 'Raccordo di ripresa verificato'
               : validation.approach ? 'Raccordo rettilineo verificato' : 'Ingresso in traccia verificato';
             if (Number.isFinite(validation.join_progress_m)) {
-              approachLabel = `Raccordo tangente al metro ${meters(validation.join_progress_m)} della traccia`;
+              approachLabel = `Raccordo in avanti al metro ${meters(validation.join_progress_m)} della traccia`;
             }
             drawApproach(validation.approach, approachLabel + note);
             renderGuidance(validation.guidance);
@@ -1906,7 +1906,7 @@
       updateDriveSelection();
       if (drivePage && geoRoute) $('center-trace').click();
       if (connected && stationaryCompass && controlState === 'idle' && !$('load').disabled) {
-        validateSelection();
+        validateSelection({nearby: nearbyJoinSupported});
       }
     });
   } else {
