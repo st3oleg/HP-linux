@@ -95,6 +95,10 @@
   let parameterCapability = null;
   let activeParameters = null;
   let pendingParameterApply = null;
+  let traceRecordingSupported = false;
+  const traceRecordings = [];
+  let activeTraceSegment = null;
+  let recordedTraceLayer = null;
   let presets = [];
   let savingPreset = false;
   const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'alignment'];
@@ -296,6 +300,102 @@
     const exportedEntries = new Set(entries);
     diagnostics = diagnostics.map(entry => exportedEntries.has(entry) ? {...entry, exported: true} : entry);
     saveDiagnostics();
+  }
+
+  function startTraceSegment(resumed) {
+    let recording = traceRecordings.at(-1);
+    if (!resumed || !recording) {
+      recording = {filename: selection.filename, device: selection.device, segments: []};
+      const chooser = $('replay-trace-choice');
+      const index = traceRecordings.push(recording) - 1;
+      chooser.add(new Option(`Prova ${index + 1} · ${new Date().toLocaleTimeString('it-IT')}`, index));
+      chooser.value = String(index);
+      $('replay-trace-history').hidden = index === 0;
+    }
+    activeTraceSegment = {startedAt: Date.now() / 1000, resumed, parameters: activeParameters, samples: [], stop: null};
+    recording.segments.push(activeTraceSegment);
+    renderRecordedTrace();
+  }
+
+  function appendTraceSamples(samples = []) {
+    if (!activeTraceSegment) return;
+    const recorded = activeTraceSegment.samples;
+    for (const sample of samples) {
+      if (sample.sequence > (recorded.at(-1)?.sequence ?? -1)) recorded.push(sample);
+    }
+  }
+
+  function finishTraceSegment(reason, expectedCount, lastPwm) {
+    if (!activeTraceSegment) return;
+    activeTraceSegment.stop = {timestamp: Date.now() / 1000, reason, last_pwm: lastPwm,
+      missing_samples: Number.isInteger(expectedCount) ? expectedCount - activeTraceSegment.samples.length : null};
+    activeTraceSegment = null;
+    renderRecordedTrace();
+  }
+
+  function chosenRecordedTrace() {
+    return traceRecordings[$('replay-trace-choice').value];
+  }
+
+  function renderRecordedTrace() {
+    const recording = chosenRecordedTrace();
+    const segments = recording?.segments ?? [];
+    const capturing = segments.includes(activeTraceSegment);
+    const count = segments.reduce((total, segment) => total + segment.samples.length, 0);
+    $('replay-trace-download').disabled = capturing || count === 0;
+    $('replay-trace-status').hidden = !traceRecordingSupported && !recording;
+    if (capturing) show('replay-trace-status', 'Registrazione temporanea in corso.');
+    else if (count) {
+      const incomplete = segments.some(segment => segment.stop?.missing_samples !== 0);
+      show('replay-trace-status', incomplete ? `${count} campioni ricevuti · registrazione parziale.`
+        : `${count} campioni in memoria. Scarica la traccia per conservarla.`);
+    } else show('replay-trace-status', 'La registrazione parte con Avvia riproduzione.');
+
+    recordedTraceLayer?.remove();
+    recordedTraceLayer = null;
+    $('replay-trace-legend').hidden = true;
+    if (!geoMap || !count || capturing) return;
+    const sections = [];
+    for (const {samples} of segments) {
+      let section = null;
+      let previous = null;
+      for (const sample of samples) {
+        if (!sample.fix_valid) section = null;
+        else {
+          if (!section || sample.sequence !== previous.sequence + 1) {
+            section = [];
+            sections.push(section);
+          }
+          if (!section.length || sample.fix_timestamp !== previous.fix_timestamp) section.push([sample.lat, sample.lon]);
+        }
+        previous = sample;
+      }
+    }
+    if (!sections.length) return;
+    const style = {color: '#e879f9', weight: 3, interactive: false, pmIgnore: true};
+    recordedTraceLayer = L.featureGroup(sections.map(points => points.length === 1
+      ? L.circleMarker(points[0], {...style, radius: 3, fillOpacity: 1}) : L.polyline(points, style))).addTo(geoMap);
+    $('replay-trace-legend').hidden = false;
+  }
+
+  function exportRecordedTrace() {
+    const recording = chosenRecordedTrace();
+    if (!recording || $('replay-trace-download').disabled) return;
+    const lines = [];
+    const append = row => lines.push(JSON.stringify(row) + '\n');
+    recording.segments.forEach((segment, index) => {
+      const part = index + 1;
+      append({event: 'start', segment: part, timestamp: segment.startedAt, mission: recording.filename,
+        device: recording.device, resumed: segment.resumed, parameters: segment.parameters});
+      for (const sample of segment.samples) append({event: 'sample', segment: part, ...sample});
+      append({event: 'stop', segment: part, ...segment.stop});
+    });
+    const url = URL.createObjectURL(new Blob(lines, {type: 'application/x-ndjson'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `percorso-${recording.filename.replace(/\.json$/i, '')}-${Math.round(recording.segments[0].startedAt * 1000)}.jsonl`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function selectedHistoryKey() {
@@ -681,6 +781,7 @@
       socket.onclose = () => {
         pendingParameterApply = null;
         stepSocket?.close();
+        finishTraceSegment('Collegamento interrotto');
         if (runStarted || runRequested || recoveryAttempt) {
           const detail = 'Collegamento interrotto prima del resoconto del Rover';
           recordDiagnostics({detail, checks: {link: {ok: false, detail}}},
@@ -718,6 +819,10 @@
       socket.onmessage = event => {
         const data = JSON.parse(event.data);
         if (data.type !== 'replay_control') return;
+        if (data.state === 'trace_samples') {
+          appendTraceSamples(data.samples);
+          return;
+        }
         if (data.state === 'drive_alert') {
           if (controlState === 'running') {
             show('replay-drive-alert', data.detail);
@@ -736,6 +841,12 @@
           manualSupported = data.manual === true;
           nearbyJoinSupported = data.nearby_join === true;
           stationaryCompass = data.stationary_compass === true;
+          traceRecordingSupported = data.trace_recording === true;
+          renderRecordedTrace();
+          if (!traceRecordingSupported && !traceRecordings.length) {
+            $('replay-trace-status').hidden = false;
+            show('replay-trace-status', 'Aggiorna il Rover per registrare la traccia percorsa.');
+          }
           setupParameters(data.replay_parameters ?? null, true);
           connectManualSteps(socket.url);
           markCheck('check-link', true, 'Collegato via Tailscale');
@@ -815,6 +926,9 @@
             && data.detail === 'Arresto operatore' && resumeAvailable;
           pauseRequested = false;
           const detail = paused ? 'Traccia in pausa. Premi Riprendi traccia per continuare.' : data.detail;
+          if (data.state === 'stopped') {
+            finishTraceSegment(paused ? 'Pausa operatore' : data.detail, data.trace_sample_count, data.diagnostics?.last_pwm);
+          }
           const expectedStop = ['Meta raggiunta', 'Arresto operatore', 'Arresto dalla teleoperazione'].includes(data.detail);
           if (paused || (data.state === 'stopped' && !expectedStop && (runStarted || runRequested))
               || (data.state === 'blocked' && attempt)) {
@@ -881,11 +995,16 @@
           }
           setControlState('ready', data.detail);
           warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
-        } else if (data.state === 'running' && controlState === 'ready' && runRequested) {
-          runStarted = true;
-          guidanceView?.reset();
-          setControlState('running', data.detail);
-          warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
+        } else if (data.state === 'running') {
+          if (data.trace_recording === true && !activeTraceSegment && selection?.filename) {
+            startTraceSegment(data.trace_resumed === true);
+          }
+          if (controlState === 'ready' && runRequested) {
+            runStarted = true;
+            guidanceView?.reset();
+            setControlState('running', data.detail);
+            warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
+          }
         }
       };
     });
@@ -1665,6 +1784,7 @@
   $('center-trace').onclick = () => {
     if (geoMap && geoRoute) {
       const bounds = geoRoute.getBounds();
+      if (recordedTraceLayer) bounds.extend(recordedTraceLayer.getBounds());
       if (roverMarker) bounds.extend(roverMarker.getLatLng());
       geoMap.fitBounds(bounds.pad(0.25), {maxZoom: 19});
     } else if (roverMarker) geoMap.setView(roverMarker.getLatLng(), 19);
@@ -1765,6 +1885,7 @@
         }
         if (!sendControl(nearby ? 'join_nearby' : 'prepare', {
           hub_selection: selection.hub_selection, stationary_compass: stationaryCompass,
+          record_trace: traceRecordingSupported,
           ...(parameterCapability && parameters ? {parameters} : {}),
         })) {
           markCheck('check-link', false, 'WebSocket chiuso');
@@ -1849,6 +1970,8 @@
       $('replay-drive'), $('replay-live-status'));
     renderDiagnostics();
     $('replay-diagnostics-download').onclick = exportDiagnostics;
+    $('replay-trace-choice').onchange = renderRecordedTrace;
+    $('replay-trace-download').onclick = exportRecordedTrace;
     $('replay-preset').onchange = event => {
       const preset = presets.find(item => item.name === event.target.value);
       $('replay-preset-name').value = preset?.name ?? '';
@@ -2078,7 +2201,7 @@
       };
       $('replay-resume').onclick = () => {
         if ($('replay-resume').disabled || document.hidden || !document.hasFocus()) return;
-        if (!sendControl('resume', {stationary_compass: stationaryCompass})) {
+        if (!sendControl('resume', {stationary_compass: stationaryCompass, record_trace: traceRecordingSupported})) {
           resumeAvailable = false;
           setControlState('idle', 'Collegamento interrotto.');
           return;
