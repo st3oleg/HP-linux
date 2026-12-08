@@ -84,6 +84,8 @@ All’apertura di **Riproduzione**, la pagina collega il Rover e avvia la valida
 
 In caso di arresto, leggi **Motivo blocco** e risolvi il controllo segnalato. **Riprendi traccia** verifica la posa e il raccordo dall'ultimo avanzamento confermato. Se il collegamento è caduto, premi **Collega Rover** nella stessa pagina per recuperare il punto di ripresa e poi **Riprendi traccia**. [Tabella dei blocchi del Rover](https://github.com/st3oleg/boyz-terminator/blob/main/docs/riproduzione-traccia.md#controlli-di-arresto-dalla-pagina-hp)
 
+Le tracce in cui partenza e arrivo coincidono vengono ripetute fino a **STOP**, pausa o arresto di sicurezza. La plancia segnala l’anello in ripetizione continua e mostra i metri alla fine del giro corrente.
+
 Per le nuove acquisizioni da Autopilota, il Rover usa le credenziali già configurate per registrare le missioni sull'HP. Se manca una conferma entro 15 secondi, salva la missione nella sua cartella locale e mostra un avviso nella plancia. Il pulsante **Sincronizza nuove missioni** resta disponibile per recuperare questi file. Con `overlayroot`, imposta `ROVER_MISSIONS_DIR` su un percorso scrivibile persistente se vuoi che i salvataggi di emergenza sopravvivano al riavvio.
 
 Per spostare le missioni storiche, usa lo strumento `python3 -m tools.migrate_missions` sul Rover con le credenziali dell'Hub esportate e la registrazione ferma. Verifica prima le copie sull'HP. Ripeti con `--move` per togliere dal catalogo attivo solo le missioni verificate e conservarne una copia di ripristino nella cartella sorella `missions-migrate-backup`. Perché lo spostamento resista al riavvio, eseguilo sul filesystem persistente.

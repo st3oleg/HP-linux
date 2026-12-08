@@ -330,7 +330,8 @@
     show('heading', preview.heading_source);
     show('cross', meters(preview.cross_track_error_m));
     show('clearance', meters(preview.boundary_clearance_m));
-    show('goal-label', preview.remaining_route_m == null ? 'Distanza dalla meta' : 'Traccia rimanente');
+    show('goal-label', preview.repeat_loop ? 'Distanza alla fine del giro'
+      : preview.remaining_route_m == null ? 'Distanza dalla meta' : 'Traccia rimanente');
     show('goal', meters(preview.remaining_route_m ?? preview.goal_distance_m));
     show('curvature', preview.curvature_1pm == null ? '—' : `${preview.curvature_1pm} 1/m`);
     show('target', preview.target ? `${preview.target.x_east_m} m est, ${preview.target.y_north_m} m nord` : '—');
@@ -656,7 +657,8 @@
           }
           candidateRunSelection = null;
           if (validation) {
-            show('message', `Validata a bordo · ${validation.points_count} punti · ${validation.length_m} m`);
+            const loopNote = validation.repeat_loop ? ' · Anello in ripetizione continua' : '';
+            show('message', `Validata a bordo · ${validation.points_count} punti · ${validation.length_m} m${loopNote}`);
             const radius = meters(validation.entry_radius_m);
             const note = ` · ingresso entro ${radius}`;
             let approachLabel = validation.resumed ? 'Raccordo di ripresa verificato'
