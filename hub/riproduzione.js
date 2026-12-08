@@ -480,6 +480,7 @@
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
       const socket = new WebSocket(url, replayProtocol);
       let incompatible = false;
+      let capabilitiesReceived = false;
       const previousResumeKey = runSelection && resumeKey;
       let nextResumeKey = null;
       let restoreAttempts = 0;
@@ -491,15 +492,7 @@
       controlSocket = socket;
       const timeout = setTimeout(() => socket.close(), 4000);
       socket.onopen = () => {
-        clearTimeout(timeout);
-        if (socket.protocol === replayProtocol) {
-          connectManualSteps(socket.url);
-          acknowledgeRoverTraffic();
-          markCheck('check-link', true, 'Collegato via Tailscale');
-          refreshReady();
-          resolve();
-        }
-        else {
+        if (socket.protocol !== replayProtocol) {
           incompatible = true;
           socket.close();
         }
@@ -523,7 +516,7 @@
         resumeAvailable = false;
         candidateRunSelection = null;
         markCheck('check-link', false, incompatible ? 'Software Rover da aggiornare' : 'WebSocket chiuso');
-        if (!incompatible) {
+        if (capabilitiesReceived && !incompatible) {
           warnIfRoverSilent('La pagina non comunica con il Rover da almeno 2 secondi. Controlla Tailscale e riconnettiti prima di riprendere.');
         }
         markCheck('orientation-check', false, 'Misura da ripetere dopo la riconnessione');
@@ -551,15 +544,20 @@
         }
         acknowledgeRoverTraffic();
         if (data.state === 'capabilities') {
+          capabilitiesReceived = true;
+          clearTimeout(timeout);
           manualSupported = data.manual === true;
           nearbyJoinSupported = data.nearby_join === true;
           stationaryCompass = data.stationary_compass === true;
+          connectManualSteps(socket.url);
+          markCheck('check-link', true, 'Collegato via Tailscale');
           $('replay-heading-calibration').hidden = stationaryCompass;
           show('manual-status', manualSupported ? 'Rover collegato.' : 'Aggiorna il Rover per i comandi manuali.');
           nextResumeKey = typeof data.resume_key === 'string' ? data.resume_key : null;
           if (previousResumeKey && nextResumeKey) requestRestore();
           else resumeKey = nextResumeKey;
           refreshReady();
+          resolve(true);
         } else if (data.state === 'resume_restored') {
           if (!data.resume_available && restoreAttempts < 5) {
             restoreTimer = setTimeout(requestRestore, 400);
@@ -678,6 +676,26 @@
         }
       };
     });
+  }
+
+  async function connectRover() {
+    if (manualConnecting) return false;
+    if (controlSocket?.readyState === WebSocket.OPEN) {
+      connectManualSteps(controlSocket.url);
+      return true;
+    }
+    manualConnecting = true;
+    show('manual-status', 'Connessione al Rover…');
+    refreshReady();
+    try {
+      return await connectControl();
+    } catch (error) {
+      show('manual-status', error.message);
+      return false;
+    } finally {
+      manualConnecting = false;
+      refreshReady();
+    }
   }
 
   function showInterruptions(count) {
@@ -1769,24 +1787,7 @@
         $('guidance-panel').hidden = false;
         guidanceView = new window.ReplayGuidanceView($('guidance-canvas'), $('guidance-status'), $('guidance-metrics'));
       }
-      $('manual-connect').onclick = async () => {
-        if (manualConnecting) return;
-        if (controlSocket?.readyState === WebSocket.OPEN) {
-          connectManualSteps(controlSocket.url);
-          return;
-        }
-        manualConnecting = true;
-        show('manual-status', 'Connessione al Rover…');
-        refreshReady();
-        try {
-          await connectControl();
-        } catch (error) {
-          show('manual-status', error.message);
-        } finally {
-          manualConnecting = false;
-          refreshReady();
-        }
-      };
+      $('manual-connect').onclick = connectRover;
       const directionButtons = Object.fromEntries([...$('manual-directions').querySelectorAll('[data-drive]')]
         .map(button => [button.dataset.drive, button]));
       const manualDirections = {w: 'forward', a: 'left', s: 'reverse', d: 'right'};
@@ -1895,9 +1896,16 @@
         show('fence-status', 'Torna a Gestione per scegliere e validare il geofence.');
       }
     }
-    Promise.all([loadSharedMissions(), management && loadSharedFences({openSelected: true})]).then(() => {
+    Promise.all([
+      loadSharedMissions(),
+      management && loadSharedFences({openSelected: true}),
+      canControl && connectRover(),
+    ]).then(([, , connected]) => {
       updateDriveSelection();
       if (drivePage && geoRoute) $('center-trace').click();
+      if (connected && stationaryCompass && controlState === 'idle' && !$('load').disabled) {
+        validateSelection();
+      }
     });
   } else {
     $('local-trace-import').hidden = $('local-fence-import').hidden = false;
