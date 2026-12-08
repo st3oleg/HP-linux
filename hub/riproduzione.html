@@ -217,30 +217,31 @@
     <button id="replay-resume" type="button" class="secondary" disabled>Riprendi traccia</button>
     <button id="replay-join" type="button" class="secondary" disabled>Aggancia da qui</button>
     <button id="replay-stop" type="button" disabled>STOP</button>
-    <details id="replay-parameters" hidden>
+    <details id="replay-parameters" open hidden>
       <summary>Parametri di prova</summary>
+      <p class="muted" id="replay-parameters-status" role="status">Collega il Rover per caricare i parametri.</p>
       <label for="replay-preset">Set salvati su HP</label>
-      <select id="replay-preset"><option value="">Valori del profilo Rover</option></select>
+      <select id="replay-preset" disabled><option value="">Valori del profilo Rover</option></select>
       <label for="replay-preset-name">Nome del set</label>
-      <input id="replay-preset-name" type="text" maxlength="48" autocomplete="off">
-      <button id="replay-preset-save" class="secondary" type="button">Salva set su HP</button>
+      <input id="replay-preset-name" type="text" maxlength="48" autocomplete="off" disabled>
+      <button id="replay-preset-save" class="secondary" type="button" disabled>Salva set su HP</button>
       <table class="replay-parameters-table">
         <thead><tr><th scope="col">Parametro</th><th scope="col">Attivo</th><th scope="col">Da provare</th></tr></thead>
         <tbody id="replay-parameter-values"></tbody>
+        <tbody>
+          <tr><th scope="row">PWM trazione</th><td id="replay-limit-pwm">—</td><td>Sola lettura</td></tr>
+          <tr><th scope="row">Rampa PWM</th><td id="replay-limit-ramp">—</td><td>Sola lettura</td></tr>
+          <tr><th scope="row">Margine geofence</th><td id="replay-limit-margin">—</td><td>Sola lettura</td></tr>
+          <tr><th scope="row">FIX, RTCM, bussola e STOP</th><td>Controlli di bordo</td><td>Sola lettura</td></tr>
+        </tbody>
       </table>
       <canvas id="replay-lookahead-curve" width="300" height="94" role="img" aria-label="Curva look-ahead da provare"></canvas>
-      <p class="muted" id="replay-parameter-limits"></p>
       <button id="replay-parameters-apply" type="button" disabled>Applica e valida</button>
-      <p class="muted" id="replay-parameters-status" role="status">Modifica i valori a Rover fermo.</p>
     </details>
     <p id="replay-drive-alert" class="error" role="status" hidden></p>
     <p id="replay-interruptions" class="error" role="alert" hidden></p>
     <p id="replay-diagnostics-status" class="muted" role="status">Registrazione errori automatica attiva.</p>
     <button id="replay-diagnostics-download" type="button" class="secondary" disabled>Scarica registro errori</button>
-    <p id="replay-path-status" class="muted" role="status">Il percorso effettivo viene registrato durante la riproduzione.</p>
-    <button id="replay-path-download" type="button" class="secondary" disabled>Scarica percorso effettivo</button>
-    <label for="replay-path-import">Importa percorso o registro Rover (.json, .jsonl)</label>
-    <input id="replay-path-import" type="file" accept=".json,.jsonl,application/json,application/x-ndjson">
     <p id="replay-drive-status" role="status">Collega il Rover, fermalo e valida la posa oppure usa Aggancia da qui.</p>
     <dl id="replay-checks" aria-label="Controlli di avvio">
       <dt>Collegamento Rover</dt><dd id="check-link">○ In attesa</dd>
@@ -316,6 +317,6 @@
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=2"></script>
-  <script src="riproduzione.js?v=30"></script>
+  <script src="riproduzione.js?v=31"></script>
 </body>
 </html>
