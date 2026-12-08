@@ -65,7 +65,9 @@
   let roverLinkTimer = null;
   let roverLinkWarned = false;
   let runRequested = false;
+  let runStarted = false;
   let pauseRequested = false;
+  let recoveryAttempt = null;
   let resumeAvailable = false;
   let nearbyJoinSupported = false;
   let resumeKey = null;
@@ -110,14 +112,18 @@
     return diagnostics.filter(entry => entry?.filename === selection?.filename && entry?.device === selection?.device);
   }
 
-  function recordDiagnostics(data) {
+  function recordDiagnostics(data, requiredAction, attemptedAction = null, parameters = activeParameters) {
     if (!drivePage || !selection?.filename) return;
+    const failedChecks = Object.fromEntries(Object.entries(data.checks ?? {})
+      .filter(([, check]) => check?.ok === false));
     diagnostics = [...diagnostics, {
-      filename: selection.filename, device: selection.device, geofence: selection.fence?.properties?.name,
-      ended_at: new Date().toISOString(), stop: data.detail, interruptions: data.interruptions,
-      parameters: activeParameters,
       ...data.diagnostics,
-    }].slice(-30);
+      filename: selection.filename, device: selection.device, geofence: selection.fence?.properties?.name,
+      ended_at: new Date().toISOString(), kind: 'error', stop: data.detail, interruptions: data.interruptions,
+      required_action: requiredAction, attempted_action: attemptedAction,
+      parameters: data.diagnostics?.parameters ?? parameters, failed_checks: failedChecks,
+      ...(data.presence ? {presence: data.presence} : {}),
+    }];
     saveDiagnostics();
   }
 
@@ -138,7 +144,7 @@
     const historyNote = history ? ` · ${history} nello storico` : '';
     $('replay-diagnostics-download').disabled = entries.length === 0;
     show('replay-diagnostics-status', !diagnosticsSaved ? 'Registro in memoria. Scaricalo prima di chiudere la pagina.'
-      : entries.length ? `Registrazione errori automatica · ${pending} nuovi tentativi${historyNote}.`
+      : entries.length ? `Registrazione errori automatica · ${pending} nuovi errori${historyNote}.`
         : 'Registrazione errori automatica attiva.');
   }
 
@@ -274,9 +280,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     const exportedEntries = new Set(entries);
-    const retained = new Set(entries.slice(-5));
-    diagnostics = diagnostics.filter(entry => !exportedEntries.has(entry) || retained.has(entry))
-      .map(entry => retained.has(entry) ? {...entry, exported: true} : entry);
+    diagnostics = diagnostics.map(entry => exportedEntries.has(entry) ? {...entry, exported: true} : entry);
     saveDiagnostics();
   }
 
@@ -663,10 +667,14 @@
       socket.onclose = () => {
         pendingParameterApply = null;
         stepSocket?.close();
-        if (['running', 'stopping'].includes(controlState)) {
-          recordDiagnostics({detail: 'Collegamento interrotto prima del resoconto del Rover'});
+        if (runStarted || runRequested || recoveryAttempt) {
+          const detail = 'Collegamento interrotto prima del resoconto del Rover';
+          recordDiagnostics({detail, checks: {link: {ok: false, detail}}},
+            'reconnect', recoveryAttempt?.action, recoveryAttempt?.parameters);
           guidanceView?.update(null, 'Collegamento interrotto');
         }
+        recoveryAttempt = null;
+        runStarted = false;
         clearTimeout(timeout);
         clearTimeout(measurementTimer);
         clearTimeout(calibrationTimer);
@@ -784,6 +792,8 @@
           setControlState('idle', 'Valida con la posizione attuale del Rover.');
         } else if (data.state === 'blocked' || data.state === 'stopped') {
           const parametersToApply = pendingParameterApply;
+          const attempt = recoveryAttempt;
+          recoveryAttempt = null;
           pendingParameterApply = null;
           candidateRunSelection = null;
           if (typeof data.resume_available === 'boolean') resumeAvailable = data.resume_available;
@@ -791,6 +801,14 @@
             && data.detail === 'Arresto operatore' && resumeAvailable;
           pauseRequested = false;
           const detail = paused ? 'Traccia in pausa. Premi Riprendi traccia per continuare.' : data.detail;
+          const expectedStop = ['Meta raggiunta', 'Arresto operatore', 'Arresto dalla teleoperazione'].includes(data.detail);
+          if (paused || (data.state === 'stopped' && !expectedStop && (runStarted || runRequested))
+              || (data.state === 'blocked' && attempt)) {
+            const action = data.recovery_action ?? (resumeAvailable ? 'resume' : nearbyJoinSupported ? 'join_nearby' : null);
+            recordDiagnostics(paused ? {...data, detail: 'Pausa operatore'} : data,
+              action, attempt?.action, attempt?.parameters);
+          }
+          runStarted = false;
           showInterruptions(data.interruptions);
           renderChecks(data.checks);
           if (data.checks?.orientation?.ok === false) calibratedOnRover = false;
@@ -799,7 +817,6 @@
             show('reason', data.detail);
             if (parameterCapability) show('replay-parameters-status', data.detail);
           } else if (data.state === 'stopped') {
-            if (data.diagnostics || ['running', 'stopping'].includes(controlState)) recordDiagnostics(data);
             guidanceView?.update(data.view, detail);
             markCheck('position-check', null, 'Da rivalidare prima di ripartire');
             show('reason', paused ? 'Pausa operatore' : data.detail);
@@ -821,6 +838,7 @@
             show('replay-parameters-status', 'Validazione interrotta. Premi Applica e valida per riprovare.');
           }
         } else if (data.state === 'ready' && controlState === 'preparing') {
+          recoveryAttempt = null;
           renderChecks(data.checks);
           const validation = data.validation;
           if (candidateRunSelection && !validation?.resumed) {
@@ -850,6 +868,7 @@
           setControlState('ready', data.detail);
           warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
         } else if (data.state === 'running' && controlState === 'ready' && runRequested) {
+          runStarted = true;
           guidanceView?.reset();
           setControlState('running', data.detail);
           warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
@@ -1738,6 +1757,7 @@
           show('message', 'Collegamento interrotto. Ricollega il Rover e valida di nuovo.');
           return;
         }
+        recoveryAttempt = nearby ? {action: 'join_nearby', parameters} : null;
         candidateRunSelection = {trace: previousTrace, fence: fenceSignature};
         markCheck('position-check', null, 'Verifica a bordo in corso');
         setControlState('preparing', nearby ? 'Ricerca di un ingresso vicino e verifica del raccordo…'
@@ -2049,6 +2069,7 @@
           setControlState('idle', 'Collegamento interrotto.');
           return;
         }
+        recoveryAttempt = {action: 'resume', parameters: activeParameters};
         runRequested = true;
         setControlState('preparing', 'Verifica della posa ferma e del raccordo di ripresa…');
         show('message', 'Verifica della ripresa in corso…');

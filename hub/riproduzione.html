@@ -84,9 +84,9 @@
     .replay-rover-marker .replay-rover-arrow,.replay-rover-marker.has-heading .replay-rover-dot{display:none}
     .replay-rover-marker.has-heading .replay-rover-arrow{display:block}
     #drive-map-center{position:absolute;top:8px;right:8px;z-index:1;margin:0}
-    .drive-guide{grid-area:1/3}
+    .drive-guide{grid-area:3/1}
     .drive-guide .guidance-panel{position:relative;inset:auto;width:100%;height:100%;border:0;cursor:default}
-    .drive-motors{grid-area:3/1;display:grid;align-content:center;justify-items:center;gap:clamp(6px,2vh,18px)}
+    .drive-motors{grid-area:1/3;display:grid;align-content:center;justify-items:center;gap:clamp(6px,2vh,18px)}
     .drive-pwm{display:flex;justify-content:space-around;gap:16px;width:min(90%,320px);font:700 clamp(1.05rem,3vw,2rem) ui-monospace,monospace;font-variant-numeric:tabular-nums}
     .drive-controls{grid-area:3/3;display:grid;grid-template-rows:auto minmax(0,1fr)}
     .drive-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;background:#17263a}
@@ -281,6 +281,15 @@
     <section class="drive-tile drive-map" id="drive-map" aria-label="Mappa della missione">
       <button id="drive-map-center" class="secondary" type="button">Centra</button>
     </section>
+    <section class="drive-tile drive-motors" id="drive-motors" aria-label="Radiocomando">
+      <div class="drive-pwm"><output id="drive-sx" aria-label="PWM sinistro">—%</output><output id="drive-dx" aria-label="PWM destro">—%</output></div>
+      <div class="manual-directions" id="manual-directions">
+        <button class="manual-forward" type="button" data-drive="forward" disabled>Avanti</button>
+        <button class="manual-left" type="button" data-drive="left" disabled>Sinistra</button>
+        <button type="button" data-drive="reverse" disabled>Indietro</button>
+        <button type="button" data-drive="right" disabled>Destra</button>
+      </div>
+    </section>
     <section class="drive-tile drive-guide" id="drive-guide" aria-label="Vista di guida">
       <section class="guidance-panel" id="guidance-panel" hidden aria-labelledby="guidance-heading">
         <div class="guidance-header">
@@ -295,21 +304,12 @@
         <div class="guidance-caption"><p id="guidance-status" class="muted" role="status">In attesa della riproduzione</p><p id="guidance-metrics" class="muted"></p></div>
       </section>
     </section>
-    <section class="drive-tile drive-motors" id="drive-motors" aria-label="Comandi motori">
-      <div class="drive-pwm"><output id="drive-sx" aria-label="PWM sinistro">—%</output><output id="drive-dx" aria-label="PWM destro">—%</output></div>
-        <div class="manual-directions" id="manual-directions">
-          <button class="manual-forward" type="button" data-drive="forward" disabled>Avanti</button>
-          <button class="manual-left" type="button" data-drive="left" disabled>Sinistra</button>
-          <button type="button" data-drive="reverse" disabled>Indietro</button>
-          <button type="button" data-drive="right" disabled>Destra</button>
-        </div>
-    </section>
     <section class="drive-tile drive-controls" id="drive-controls" aria-label="Verifiche e stato">
       <div class="drive-toolbar" id="drive-toolbar"><button id="manual-connect" class="secondary" type="button">Collega Rover</button></div>
       <div class="drive-scroll" id="drive-scroll" tabindex="0" aria-label="Controlli e stato scorrevoli"><p id="manual-status" role="status">Rover scollegato.</p></div>
     </section>
-    <div class="drive-handle" id="drive-resize-x" role="separator" aria-controls="drive-map drive-motors" tabindex="0" aria-label="Larghezza pannelli" aria-orientation="vertical"></div>
-    <div class="drive-handle" id="drive-resize-y" role="separator" aria-controls="drive-map drive-guide" tabindex="0" aria-label="Altezza pannelli" aria-orientation="horizontal"></div>
+    <div class="drive-handle" id="drive-resize-x" role="separator" aria-controls="drive-map drive-guide" tabindex="0" aria-label="Larghezza pannelli" aria-orientation="vertical"></div>
+    <div class="drive-handle" id="drive-resize-y" role="separator" aria-controls="drive-map drive-motors" tabindex="0" aria-label="Altezza pannelli" aria-orientation="horizontal"></div>
   </main>
   <dialog id="rover-disconnect-dialog" class="panel" aria-labelledby="rover-disconnect-title">
     <h2 id="rover-disconnect-title">Collegamento Rover interrotto</h2>
@@ -317,6 +317,6 @@
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=2"></script>
-  <script src="riproduzione.js?v=31"></script>
+  <script src="riproduzione.js?v=32"></script>
 </body>
 </html>
