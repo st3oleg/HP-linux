@@ -12,9 +12,20 @@
   const canControl = drivePage && config.roverHttpsOrigin && location.origin === config.hubWebOrigin;
   const selectionKey = 'terminator-replay-selection';
   const diagnosticsKey = 'terminator-replay-diagnostics';
+  const replayPathsKey = 'terminator-replay-paths';
+  const replayPathLimit = 12000;
   const entryRadius = 5;
   const archiveUrl = '/api/v1/recordings';
   const perimeterUrl = '/api/v1/map/perimeters';
+  const presetsUrl = '/api/v1/map/replay-presets';
+  const parameterLabels = {
+    lookahead_m: 'Look-ahead fino a 20° (m)', lookahead_45_m: 'Look-ahead a 45° (m)',
+    lookahead_70_m: 'Look-ahead da 70° (m)', steering_gain: 'Guadagno sterzo (×)',
+    track_error_m: 'Scostamento su traccia (m)', approach_error_m: 'Scostamento sul raccordo (m)',
+    speed_scale: 'Fattore velocità registrata (×)', max_speed_mps: 'Limite velocità comandata (m/s)',
+    cruise_mps: 'Crociera di riserva (m/s)', pivot_drift_m: 'Traslazione in rotazione (m)',
+    pivot_seconds: 'Durata rotazione (s)',
+  };
   const replayGeofenceKey = 'terminator_hp_replay_geofence';
   let archivedMissions = [];
   let archiveRequest = 0;
@@ -77,11 +88,19 @@
   let calibrationTimer = null;
   let calibratedOnRover = false;
   let stationaryCompass = false;
+  let parameterCapability = null;
+  let activeParameters = null;
+  let pendingParameterApply = null;
+  let presets = [];
+  let savingPreset = false;
   const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'alignment'];
 
   let selection = null;
   let diagnostics = [];
   let diagnosticsSaved = true;
+  let liveReplayPath = null;
+  let comparison = null;
+  let comparisonLayer = null;
   if (shared) {
     try { selection = JSON.parse(sessionStorage.getItem(selectionKey)); } catch {}
   }
@@ -101,8 +120,13 @@
     diagnostics = [...diagnostics, {
       filename: selection.filename, device: selection.device, geofence: selection.fence?.properties?.name,
       ended_at: new Date().toISOString(), stop: data.detail, interruptions: data.interruptions,
+      parameters: activeParameters,
       ...data.diagnostics,
     }].slice(-30);
+    saveDiagnostics();
+  }
+
+  function saveDiagnostics() {
     try {
       localStorage.setItem(diagnosticsKey, JSON.stringify(diagnostics));
       diagnosticsSaved = true;
@@ -113,11 +137,251 @@
   }
 
   function renderDiagnostics() {
-    const count = missionDiagnostics().length;
-    $('replay-diagnostics-download').disabled = count === 0;
+    const entries = missionDiagnostics();
+    const history = entries.filter(entry => entry.exported).length;
+    const pending = entries.length - history;
+    const historyNote = history ? ` · ${history} nello storico` : '';
+    $('replay-diagnostics-download').disabled = entries.length === 0;
     show('replay-diagnostics-status', !diagnosticsSaved ? 'Registro in memoria. Scaricalo prima di chiudere la pagina.'
-      : count ? `Registrazione errori automatica · ${count} tentativi salvati in questo browser.`
+      : entries.length ? `Registrazione errori automatica · ${pending} nuovi tentativi${historyNote}.`
         : 'Registrazione errori automatica attiva.');
+  }
+
+  function drawLookaheadCurve() {
+    const canvas = $('replay-lookahead-curve');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const values = ['lookahead_m', 'lookahead_45_m', 'lookahead_70_m'].map(key => $('parameter-' + key).valueAsNumber);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (values.some(value => !Number.isFinite(value))) return;
+    const px = angle => 20 + angle * 3.6;
+    const py = meters => 65 - meters * 17;
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px(0), py(values[0]));
+    [20, 45, 70, 75].forEach((angle, i) => ctx.lineTo(px(angle), py(values[Math.min(i, 2)])));
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px system-ui';
+    ctx.textAlign = 'center';
+    [20, 45, 70].forEach((angle, i) => {
+      ctx.fillText(`${angle}°`, px(angle), 86);
+      ctx.fillText(`${values[i]} m`, px(angle), Math.max(12, py(values[i]) - 7));
+    });
+  }
+
+  function renderActiveParameters() {
+    if (!parameterCapability) return;
+    for (const [key, spec] of Object.entries(parameterCapability.fields)) {
+      show('active-parameter-' + key, activeParameters?.[key] ?? spec.default);
+    }
+  }
+
+  function fillParameterDraft(values = {}) {
+    for (const [key, spec] of Object.entries(parameterCapability.fields)) {
+      $('parameter-' + key).value = values[key] ?? spec.default;
+    }
+    drawLookaheadCurve();
+  }
+
+  function readParameterDraft() {
+    const values = {};
+    for (const [key, spec] of Object.entries(parameterCapability.fields)) {
+      const input = $('parameter-' + key);
+      if (!input.checkValidity()) {
+        input.reportValidity();
+        throw new Error(`${parameterLabels[key]} deve essere tra ${spec.min} e ${spec.max}.`);
+      }
+      values[key] = input.valueAsNumber;
+    }
+    if (values.lookahead_m < values.lookahead_45_m || values.lookahead_45_m < values.lookahead_70_m) {
+      throw new Error('Il look-ahead deve diminuire da 20° a 70°.');
+    }
+    if (values.cruise_mps >= values.max_speed_mps) throw new Error('La crociera deve essere inferiore al limite del set.');
+    return values;
+  }
+
+  function refreshParameterControls() {
+    if (!parameterCapability) return;
+    const editable = ['idle', 'ready'].includes(controlState) && !runRequested && !manualBusy && !stepBusy;
+    $('replay-parameters-apply').disabled = !editable || $('load').disabled
+      || controlSocket?.readyState !== WebSocket.OPEN;
+    $('replay-preset-save').disabled = !editable || savingPreset;
+    $('replay-preset').disabled = $('replay-preset-name').disabled = !editable;
+    for (const input of $('replay-parameter-values').querySelectorAll('input')) input.disabled = !editable;
+  }
+
+  function renderPresets(items, selected = '') {
+    presets = items;
+    $('replay-preset').replaceChildren(new Option('Valori del profilo Rover', ''),
+      ...items.map(item => new Option(item.name, item.name)));
+    $('replay-preset').value = selected;
+  }
+
+  function setupParameters(capability) {
+    parameterCapability = capability;
+    activeParameters = null;
+    $('replay-parameters').hidden = !capability;
+    if (!capability) return;
+    const {fields, limits} = capability;
+    const table = $('replay-parameter-values');
+    table.replaceChildren();
+    for (const [key, spec] of Object.entries(fields)) {
+      const row = table.insertRow();
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      const label = document.createElement('label');
+      label.htmlFor = 'parameter-' + key;
+      label.textContent = parameterLabels[key] || key;
+      heading.append(label);
+      row.append(heading);
+      row.insertCell().id = 'active-parameter-' + key;
+      const input = document.createElement('input');
+      Object.assign(input, {id: label.htmlFor, type: 'number', min: spec.min, max: spec.max, step: 'any', required: true});
+      input.oninput = drawLookaheadCurve;
+      row.insertCell().append(input);
+    }
+    show('replay-parameter-limits', `Profilo Rover · PWM ${limits.pwm_min}–${limits.pwm_max}% · `
+      + `rampa ${limits.ramp_pct_per_s} punti percentuali/s · margine ${limits.clearance_m} m.`);
+    fillParameterDraft();
+    renderActiveParameters();
+    readHub(presetsUrl).then(data => renderPresets(data.presets)).catch(error => {
+      show('replay-parameters-status', `Set HP non disponibili. ${error.message}`);
+    });
+  }
+
+  function exportDiagnostics() {
+    const entries = missionDiagnostics();
+    if (!entries.length) return;
+    const payload = entries.map(({exported, ...entry}) => entry);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `diagnostica-${selection.filename}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    const exportedEntries = new Set(entries);
+    const retained = new Set(entries.slice(-5));
+    diagnostics = diagnostics.filter(entry => !exportedEntries.has(entry) || retained.has(entry))
+      .map(entry => retained.has(entry) ? {...entry, exported: true} : entry);
+    saveDiagnostics();
+  }
+
+  function appendReplayFix(points, {lat, lon, fix_timestamp, rtk_status}) {
+    if (points.length >= replayPathLimit || rtk_status !== 'FIX'
+        || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180
+        || !Number.isFinite(fix_timestamp) || fix_timestamp <= (points.at(-1)?.fix_timestamp ?? 0)) return;
+    points.push({lat, lon, fix_timestamp, rtk_status});
+  }
+
+  function readReplayPaths() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(replayPathsKey));
+      return Array.isArray(saved) ? saved : [];
+    } catch { return []; }
+  }
+
+  function finishReplayPath(detail) {
+    const path = liveReplayPath;
+    liveReplayPath = null;
+    $('replay-path-import').disabled = false;
+    if (!path) return;
+    if (!path.points.length) {
+      renderReplayPath();
+      show('replay-path-status', 'Nessun nuovo FIX ricevuto durante questo tentativo.');
+      return;
+    }
+    path.stop = detail;
+    comparison = path;
+    let notice = '';
+    try {
+      const previous = readReplayPaths().filter(item => item.filename !== path.filename || item.device !== path.device);
+      localStorage.setItem(replayPathsKey, JSON.stringify([path, ...previous].slice(0, 3)));
+    } catch { notice = ' Percorso in memoria. Scaricalo prima di chiudere la pagina.'; }
+    renderReplayPath(notice);
+  }
+
+  function replayPathOffsets(points, reference) {
+    const [lat0, lon0] = reference[0];
+    const scale = Math.PI / 180 * R;
+    const east = scale * Math.cos(lat0 * Math.PI / 180);
+    const xy = ([lat, lon]) => [(lon - lon0) * east, (lat - lat0) * scale];
+    const segments = reference.slice(1).map((end, i) => {
+      const [x, y] = xy(reference[i]);
+      const [endX, endY] = xy(end);
+      const dx = endX - x, dy = endY - y;
+      return {x, y, dx, dy, lengthSq: dx * dx + dy * dy};
+    });
+    let total = 0, max = 0;
+    for (const point of points) {
+      const [x, y] = xy([point.lat, point.lon]);
+      let nearest = Infinity;
+      for (const segment of segments) {
+        const ox = x - segment.x, oy = y - segment.y;
+        const t = segment.lengthSq
+          ? Math.max(0, Math.min(1, (ox * segment.dx + oy * segment.dy) / segment.lengthSq)) : 0;
+        nearest = Math.min(nearest, (ox - t * segment.dx) ** 2 + (oy - t * segment.dy) ** 2);
+      }
+      const distance = Math.sqrt(nearest);
+      total += distance;
+      max = Math.max(max, distance);
+    }
+    return {mean: total / points.length, max};
+  }
+
+  function renderReplayPath(notice = '') {
+    comparisonLayer?.remove();
+    comparisonLayer = null;
+    const points = comparison?.points ?? [];
+    $('replay-path-download').disabled = !points.length;
+    if (!points.length || !geoRoute) {
+      show('replay-path-status', 'Il percorso effettivo viene registrato durante la riproduzione.');
+      return;
+    }
+    const sections = [];
+    let last = 0;
+    for (const {lat, lon, fix_timestamp} of points) {
+      if (!sections.length || fix_timestamp - last > 2.5) sections.push([]);
+      sections.at(-1).push([lat, lon]);
+      last = fix_timestamp;
+    }
+    const color = '#f472b6';
+    comparisonLayer = L.featureGroup(sections.map(section => section.length === 1
+      ? L.circleMarker(section[0], {color, radius: 3, interactive: false})
+      : L.polyline(section, {color, weight: 3, dashArray: '6 5', interactive: false}))).addTo(geoMap);
+    const reference = geoRoute.getLayers()[0].getLatLngs().map(({lat, lng}) => [lat, lng]);
+    const offsets = reference.length > 1 ? replayPathOffsets(points, reference) : null;
+    const distances = offsets ? ` Distanza dal segmento più vicino, media ${meters(offsets.mean)}, massima ${meters(offsets.max)}.` : '';
+    const limit = points.length === replayPathLimit ? ' Raggiunto il limite di punti del confronto.' : '';
+    show('replay-path-status', `Azzurro · riferimento. Rosa tratteggiato · percorso effettivo (${points.length} FIX).${distances}${limit}${notice}`);
+  }
+
+  function parseReplayPath(text, isLog) {
+    if (isLog) {
+      const points = [];
+      let header, stop;
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const row = JSON.parse(line);
+        if (row.event === 'start') header = row;
+        if (row.event === 'sample') appendReplayFix(points, row);
+        if (row.event === 'stop') stop = row.reason;
+      }
+      if (!header || header.mission !== selectedTrace.mission.mission) {
+        throw new Error('Il registro Rover appartiene a un’altra missione.');
+      }
+      return {points, stop, parameters: header.parameters};
+    }
+    const data = JSON.parse(text);
+    if (data.filename !== selection.filename || data.device !== selection.device || !Array.isArray(data.points)) {
+      throw new Error('Scegli un percorso esportato per la missione aperta.');
+    }
+    const points = [];
+    for (const point of data.points) appendReplayFix(points, point);
+    return {points, stop: data.stop, parameters: data.parameters};
   }
 
   function selectedHistoryKey() {
@@ -187,6 +451,7 @@
     if (drivePage) {
       $('replay-stop').disabled = !manualBusy && !stepBusy
         && !['preparing', 'ready', 'running', 'stopping'].includes(controlState);
+      refreshParameterControls();
     }
     for (const list of historyLists) list.disabled = savingTrace || deletingTrace;
     $('refresh').disabled = deletingTrace;
@@ -363,6 +628,7 @@
   }
 
   function stopReplay(detail = 'Arresto richiesto al Rover') {
+    pendingParameterApply = null;
     runRequested = false;
     if (!['preparing', 'ready', 'running'].includes(controlState)) return;
     setControlState('stopping', detail);
@@ -499,10 +765,12 @@
         }
       };
       socket.onclose = () => {
+        pendingParameterApply = null;
         stepSocket?.close();
         if (['running', 'stopping'].includes(controlState)) {
           recordDiagnostics({detail: 'Collegamento interrotto prima del resoconto del Rover'});
           guidanceView?.update(null, 'Collegamento interrotto');
+          finishReplayPath('Collegamento interrotto');
         }
         clearTimeout(timeout);
         clearTimeout(measurementTimer);
@@ -550,6 +818,7 @@
           manualSupported = data.manual === true;
           nearbyJoinSupported = data.nearby_join === true;
           stationaryCompass = data.stationary_compass === true;
+          setupParameters(data.replay_parameters ?? null);
           connectManualSteps(socket.url);
           markCheck('check-link', true, 'Collegato via Tailscale');
           $('replay-heading-calibration').hidden = stationaryCompass;
@@ -618,6 +887,8 @@
           }, 120000);
           setControlState('idle', 'Valida con la posizione attuale del Rover.');
         } else if (data.state === 'blocked' || data.state === 'stopped') {
+          const parametersToApply = pendingParameterApply;
+          pendingParameterApply = null;
           candidateRunSelection = null;
           if (typeof data.resume_available === 'boolean') resumeAvailable = data.resume_available;
           const paused = pauseRequested && data.state === 'stopped'
@@ -630,8 +901,10 @@
           if (controlState === 'preparing') {
             show('message', 'Validazione a bordo bloccata.');
             show('reason', data.detail);
+            if (parameterCapability) show('replay-parameters-status', data.detail);
           } else if (data.state === 'stopped') {
             if (data.diagnostics || ['running', 'stopping'].includes(controlState)) recordDiagnostics(data);
+            if (liveReplayPath) finishReplayPath(data.detail);
             guidanceView?.update(data.view, detail);
             markCheck('position-check', null, 'Da rivalidare prima di ripartire');
             show('reason', paused ? 'Pausa operatore' : data.detail);
@@ -647,6 +920,11 @@
           }
           runRequested = false;
           setControlState('idle', detail);
+          if (parametersToApply && data.state === 'stopped' && data.detail === 'Arresto operatore') {
+            validateSelection({nearby: nearbyJoinSupported, parameters: parametersToApply});
+          } else if (parametersToApply) {
+            show('replay-parameters-status', 'Validazione interrotta. Premi Applica e valida per riprovare.');
+          }
         } else if (data.state === 'ready' && controlState === 'preparing') {
           renderChecks(data.checks);
           const validation = data.validation;
@@ -657,6 +935,11 @@
           }
           candidateRunSelection = null;
           if (validation) {
+            if (parameterCapability && validation.parameters) {
+              activeParameters = validation.parameters;
+              renderActiveParameters();
+              show('replay-parameters-status', 'Valori confermati dal Rover per questa corsa.');
+            }
             const loopNote = validation.repeat_loop ? ' · Anello in ripetizione continua' : '';
             show('message', `Validata a bordo · ${validation.points_count} punti · ${validation.length_m} m${loopNote}`);
             const radius = meters(validation.entry_radius_m);
@@ -674,6 +957,12 @@
         } else if (data.state === 'running' && controlState === 'ready' && runRequested) {
           guidanceView?.reset();
           setControlState('running', data.detail);
+          liveReplayPath = {filename: selection.filename, device: selection.device, parameters: activeParameters, points: []};
+          comparisonLayer?.remove();
+          comparisonLayer = null;
+          $('replay-path-import').disabled = true;
+          $('replay-path-download').disabled = true;
+          show('replay-path-status', 'Registrazione del percorso effettivo in corso.');
           warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
         }
       };
@@ -938,6 +1227,10 @@
     setTraceTool(null, 'Seleziona una traccia.');
     show('trace-title', '');
     if (geoMap && geoRoute) { geoMap.removeLayer(geoRoute); geoRoute = null; }
+    if (drivePage) {
+      comparison = null;
+      renderReplayPath();
+    }
     refreshReady();
   }
   async function selectHistory() {
@@ -988,6 +1281,10 @@
       && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))
       && Math.abs(Number(p.lat)) <= 90 && Math.abs(Number(p.lon)) <= 180);
     drawGeoMap(valid);
+    if (drivePage) {
+      comparison = readReplayPaths().find(path => path?.filename === filename && path.device === selection?.device);
+      renderReplayPath();
+    }
     if (shared) {
       editedPoints = valid.length === mission.points.length ? valid : null;
       undoTrace.length = redoTrace.length = 0;
@@ -1044,10 +1341,12 @@
     const fixAge = timestamp / 1000 - fix_timestamp;
     if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180
         || !Number.isFinite(fix_timestamp) || !Number.isFinite(fixAge) || fixAge < 0 || fixAge > 1.5
-        || !rtk_status || rtk_status === 'NO FIX' || !ensureMap()) {
+        || !rtk_status || rtk_status === 'NO FIX') {
       clearDriveRover();
       return;
     }
+    if (liveReplayPath) appendReplayFix(liveReplayPath.points, gps);
+    if (!ensureMap()) return;
     const position = [lat, lon];
     if (roverMarker) roverMarker.setLatLng(position);
     else {
@@ -1453,6 +1752,7 @@
   $('center-trace').onclick = () => {
     if (geoMap && geoRoute) {
       const bounds = geoRoute.getBounds();
+      if (comparisonLayer) bounds.extend(comparisonLayer.getBounds());
       if (roverMarker) bounds.extend(roverMarker.getLatLng());
       geoMap.fitBounds(bounds.pad(0.25), {maxZoom: 19});
     } else if (roverMarker) geoMap.setView(roverMarker.getLatLng(), 19);
@@ -1527,7 +1827,7 @@
       if (error.name !== 'AbortError') show('fence-save-status', `Salvataggio sul PC non riuscito: ${error.message}`);
     }
   };
-  async function validateSelection({ nearby = false } = {}) {
+  async function validateSelection({ nearby = false, parameters = activeParameters } = {}) {
     if (shared) {
       const item = chosenMission();
       if (!item || !fence || !selectedTrace || validating || (drivePage && !selection?.hub_selection)) return;
@@ -1553,6 +1853,7 @@
         }
         if (!sendControl(nearby ? 'join_nearby' : 'prepare', {
           hub_selection: selection.hub_selection, stationary_compass: stationaryCompass,
+          ...(parameterCapability && parameters ? {parameters} : {}),
         })) {
           markCheck('check-link', false, 'WebSocket chiuso');
           show('message', 'Collegamento interrotto. Ricollega il Rover e valida di nuovo.');
@@ -1633,16 +1934,75 @@
     $('drive-scroll').append($('fence-status'), $('replay-heading-calibration'), $('replay-live-actions'),
       $('replay-drive'), $('replay-live-status'));
     renderDiagnostics();
-    $('replay-diagnostics-download').onclick = () => {
-      const blob = new Blob([JSON.stringify(missionDiagnostics(), null, 2)], {type: 'application/json'});
-      const url = URL.createObjectURL(blob);
+    $('replay-diagnostics-download').onclick = exportDiagnostics;
+    $('replay-preset').onchange = event => {
+      const preset = presets.find(item => item.name === event.target.value);
+      $('replay-preset-name').value = preset?.name ?? '';
+      fillParameterDraft(preset?.parameters);
+    };
+    $('replay-preset-save').onclick = async () => {
+      const name = $('replay-preset-name').value.trim();
+      if (!name) {
+        show('replay-parameters-status', 'Inserisci un nome per il set.');
+        $('replay-preset-name').focus();
+        return;
+      }
+      try {
+        const parameters = readParameterDraft();
+        savingPreset = true;
+        refreshParameterControls();
+        const data = await readHub(presetsUrl, {
+          method: 'PUT', headers: {'Content-Type': 'application/json', 'X-Map-Action': 'save-replay-preset'},
+          body: JSON.stringify({name, parameters}),
+        });
+        renderPresets(data.presets, name);
+        show('replay-parameters-status', 'Set salvato su HP. Premi Applica e valida per usarlo.');
+      } catch (error) {
+        show('replay-parameters-status', error.message);
+      } finally {
+        savingPreset = false;
+        refreshParameterControls();
+      }
+    };
+    $('replay-parameters-apply').onclick = () => {
+      try {
+        const parameters = readParameterDraft();
+        if (controlState === 'ready') {
+          stopReplay('Chiudo la validazione precedente prima di applicare il nuovo set…');
+          pendingParameterApply = parameters;
+        } else {
+          validateSelection({nearby: nearbyJoinSupported, parameters});
+        }
+        show('replay-parameters-status', 'Verifica del set da parte del Rover…');
+      } catch (error) { show('replay-parameters-status', error.message); }
+    };
+    $('replay-path-download').onclick = () => {
+      if (!comparison?.points.length) return;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(comparison)], {type: 'application/json'}));
       const link = document.createElement('a');
       link.href = url;
-      link.download = `diagnostica-${selection.filename}`;
+      link.download = `percorso-effettivo-${selection.filename}`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
+    $('replay-path-import').onchange = async event => {
+      const [file] = event.target.files;
+      event.target.value = '';
+      if (!file || !selectedTrace || liveReplayPath) return;
+      const trace = selectedTrace;
+      try {
+        const text = await file.text();
+        if (trace !== selectedTrace || liveReplayPath) return;
+        const path = parseReplayPath(text, /\.jsonl$/i.test(file.name));
+        if (!path.points.length) throw new Error('Il file non contiene punti RTK FIX utilizzabili.');
+        comparison = {filename: selection.filename, device: selection.device, ...path};
+        renderReplayPath();
+        $('drive-map-center').click();
+      } catch (error) { show('replay-path-status', error.message); }
+    };
     $('guidance-center').onclick = () => guidanceView?.center();
+    $('guidance-zoom-in').onclick = () => guidanceView?.zoomBy(1.25);
+    $('guidance-zoom-out').onclick = () => guidanceView?.zoomBy(1 / 1.25);
     $('drive-guide').addEventListener('wheel', event => {
       if (!guidanceView || event.ctrlKey) return;
       event.preventDefault();

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -249,6 +250,34 @@ def register_map(app, here, devices, list_devices, connect_events, *, autopilot_
     @app.get("/impostazioni_widgets.html")
     def widget_settings():
         return send_file(here / "impostazioni_widgets.html")
+
+    @app.route("/api/v1/map/replay-presets", methods=["GET", "PUT"])
+    def replay_presets():
+        preset = None
+        if request.method == "PUT":
+            if request.headers.get("X-Map-Action") != "save-replay-preset":
+                return jsonify(error="invalid_action"), 403
+            data = request.get_json(silent=True)
+            name = data.get("name") if isinstance(data, dict) else None
+            values = data.get("parameters") if isinstance(data, dict) else None
+            if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 48
+                    or not isinstance(values, dict) or not 1 <= len(values) <= 16
+                    or any(not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", key)
+                           or type(value) not in (int, float) or not 0 <= value <= 100
+                           for key, value in values.items())):
+                return jsonify(error="invalid_replay_preset"), 400
+            preset = name.strip(), json.dumps(values, allow_nan=False)
+        with closing(connect()) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS replay_presets (name TEXT PRIMARY KEY, parameters TEXT NOT NULL)")
+            if preset:
+                db.execute("BEGIN IMMEDIATE")
+                rows = db.execute("SELECT name FROM replay_presets").fetchall()
+                if len(rows) >= 30 and all(row[0] != preset[0] for row in rows):
+                    return jsonify(error="replay_presets_full"), 409
+                db.execute("INSERT INTO replay_presets VALUES (?, ?) "
+                           "ON CONFLICT(name) DO UPDATE SET parameters = excluded.parameters", preset)
+            rows = db.execute("SELECT name, parameters FROM replay_presets ORDER BY name COLLATE NOCASE").fetchall()
+        return jsonify(presets=[{"name": name, "parameters": json.loads(values)} for name, values in rows])
 
     @app.route("/api/v1/map/widgets", methods=["GET", "PATCH"])
     def widgets():
