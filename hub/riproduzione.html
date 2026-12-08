@@ -228,13 +228,8 @@
       <table class="replay-parameters-table">
         <thead><tr><th scope="col">Parametro</th><th scope="col">Attivo</th><th scope="col">Da provare</th></tr></thead>
         <tbody id="replay-parameter-values"></tbody>
-        <tbody>
-          <tr><th scope="row">PWM trazione</th><td id="replay-limit-pwm">—</td><td>Sola lettura</td></tr>
-          <tr><th scope="row">Rampa PWM</th><td id="replay-limit-ramp">—</td><td>Sola lettura</td></tr>
-          <tr><th scope="row">Margine geofence</th><td id="replay-limit-margin">—</td><td>Sola lettura</td></tr>
-          <tr><th scope="row">FIX, RTCM, bussola e STOP</th><td>Controlli di bordo</td><td>Sola lettura</td></tr>
-        </tbody>
       </table>
+      <p class="muted" id="replay-profile-limits" hidden></p>
       <canvas id="replay-lookahead-curve" width="300" height="94" role="img" aria-label="Curva look-ahead da provare"></canvas>
       <button id="replay-parameters-apply" type="button" disabled>Applica e valida</button>
     </details>
@@ -317,6 +312,6 @@
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=2"></script>
-  <script src="riproduzione.js?v=32"></script>
+  <script src="riproduzione.js?v=33"></script>
 </body>
 </html>

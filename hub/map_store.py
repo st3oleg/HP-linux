@@ -261,9 +261,10 @@ def register_map(app, here, devices, list_devices, connect_events, *, autopilot_
             name = data.get("name") if isinstance(data, dict) else None
             values = data.get("parameters") if isinstance(data, dict) else None
             if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 48
-                    or not isinstance(values, dict) or not 1 <= len(values) <= 16
+                    or not isinstance(values, dict) or not 1 <= len(values) <= 18
                     or any(not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", key)
-                           or type(value) not in (int, float) or not 0 <= value <= 100
+                           or type(value) not in (int, float) or not 0 <= value < float("inf")
+                           or (key != "clearance_m" and value > 100)
                            for key, value in values.items())):
                 return jsonify(error="invalid_replay_preset"), 400
             preset = name.strip(), json.dumps(values, allow_nan=False)

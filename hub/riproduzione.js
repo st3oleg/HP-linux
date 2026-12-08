@@ -23,6 +23,10 @@
     speed_scale: 'Velocità registrata (%)', max_speed_mps: 'Limite velocità comandata (m/s)',
     cruise_mps: 'Crociera di riserva (m/s)', pivot_drift_m: 'Traslazione in rotazione (m)',
     pivot_seconds: 'Durata rotazione (s)',
+    pwm_min_pct: 'PWM minimo richiesto (%)', pwm_max_pct: 'PWM massimo (%)',
+    accel_pct_per_s: 'Rampa di accelerazione (punti PWM/s)', clearance_m: 'Margine geofence (m)',
+    fix_max_age_s: 'Età massima RTK FIX (s)', rtcm_max_age_s: 'Età massima RTCM (s)',
+    compass_max_age_s: 'Età massima bussola (s)',
   };
   const replayGeofenceKey = 'terminator_hp_replay_geofence';
   let archivedMissions = [];
@@ -198,12 +202,17 @@
         input.reportValidity();
         throw new Error(`${parameterLabels[key]} deve essere tra ${input.min} e ${input.max}.`);
       }
+      if ((key === 'pwm_min_pct' || key === 'pwm_max_pct')
+          && input.valueAsNumber !== parameterCapability.fields[key].default && !Number.isInteger(input.valueAsNumber)) {
+        throw new Error(`${parameterLabels[key]} richiede una percentuale intera.`);
+      }
       values[key] = key === 'speed_scale' ? input.valueAsNumber / 100 : input.valueAsNumber;
     }
     if (values.lookahead_m < values.lookahead_45_m || values.lookahead_45_m < values.lookahead_70_m) {
       throw new Error('Il look-ahead deve diminuire da 20° a 70°.');
     }
     if (values.cruise_mps >= values.max_speed_mps) throw new Error('La crociera deve essere inferiore al limite del set.');
+    if (values.pwm_min_pct > values.pwm_max_pct) throw new Error('Il PWM minimo deve essere al massimo pari al PWM massimo.');
     return values;
   }
 
@@ -226,14 +235,17 @@
   }
 
   function setupParameters(capability, connected = false) {
-    parameterCapability = capability;
+    parameterCapability = capability && {
+      ...capability, fields: {...capability.fields, ...capability.additional_fields},
+    };
     activeParameters = null;
     $('replay-parameters').hidden = false;
-    const {fields = {}, limits} = capability ?? {};
+    const {fields = {}, limits} = parameterCapability ?? {};
     const table = $('replay-parameter-values');
     table.replaceChildren();
     for (const [key, title] of Object.entries(parameterLabels)) {
       const spec = fields[key];
+      if (!spec) continue;
       const row = table.insertRow();
       const heading = document.createElement('th');
       heading.scope = 'row';
@@ -247,14 +259,16 @@
       active.textContent = '—';
       const input = document.createElement('input');
       Object.assign(input, {id: label.htmlFor, name: key, type: 'number',
-        min: spec ? displayParameter(key, spec.min) : '', max: spec ? displayParameter(key, spec.max) : '',
+        min: displayParameter(key, spec.min), max: displayParameter(key, spec.max),
         step: 'any', required: true, disabled: true});
-      input.oninput = drawLookaheadCurve;
+      if (key.startsWith('lookahead_')) input.oninput = drawLookaheadCurve;
       row.insertCell().append(input);
     }
-    show('replay-limit-pwm', limits && `${limits.pwm_min}–${limits.pwm_max}%`);
-    show('replay-limit-ramp', limits && `${limits.ramp_pct_per_s} punti percentuali/s`);
-    show('replay-limit-margin', limits && `${limits.clearance_m} m`);
+    $('replay-profile-limits').hidden = !limits;
+    if (limits) {
+      show('replay-profile-limits', `Profilo Rover · PWM ${limits.pwm_min}–${limits.pwm_max}% · `
+        + `rampa ${limits.ramp_pct_per_s} punti PWM/s · margine minimo ${limits.clearance_m} m`);
+    }
     if (!capability) {
       if (connected) show('replay-parameters-status', 'Il Rover non ha inviato i parametri. Verifica la versione e il profilo di bordo.');
       return;
