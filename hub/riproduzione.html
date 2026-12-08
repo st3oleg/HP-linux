@@ -61,7 +61,6 @@
     .replay-parameters-table{width:100%;border-collapse:collapse;font-size:.86rem}
     .replay-parameters-table th,.replay-parameters-table td{padding:5px;text-align:left;border-bottom:1px solid #30435c}
     .replay-parameters-table input{box-sizing:border-box;width:100%;min-width:4rem;margin:0}
-    #replay-lookahead-curve{display:block;max-width:100%;height:auto;margin:.5rem 0}
     @media (max-height:580px){.monitor-pane{position:relative;top:auto}}
     @media (max-width:760px){
       body{padding:12px}
@@ -230,10 +229,10 @@
       <button id="replay-preset-save" class="secondary" type="button" disabled>Salva set su HP</button>
       <table class="replay-parameters-table">
         <thead><tr><th scope="col">Parametro</th><th scope="col">Attivo</th><th scope="col">Da provare</th></tr></thead>
+        <tbody><tr><th scope="row">Look-ahead</th><td id="replay-fixed-lookahead" colspan="2">—</td></tr></tbody>
         <tbody id="replay-parameter-values"></tbody>
       </table>
       <p class="muted" id="replay-profile-limits" hidden></p>
-      <canvas id="replay-lookahead-curve" width="300" height="94" role="img" aria-label="Curva look-ahead da provare"></canvas>
       <button id="replay-parameters-apply" type="button" disabled>Applica e valida</button>
     </details>
     <p id="replay-drive-alert" class="error" role="status" hidden></p>
@@ -321,7 +320,7 @@
     <p id="rover-disconnect-detail"></p>
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
-  <script src="guidance-view.js?v=2"></script>
-  <script src="riproduzione.js?v=34"></script>
+  <script src="guidance-view.js?v=3"></script>
+  <script src="riproduzione.js?v=35"></script>
 </body>
 </html>

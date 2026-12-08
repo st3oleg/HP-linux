@@ -45,7 +45,8 @@
       if (!this.frame) return;
       const { phase, lookahead_m, remaining_m, repeat_loop } = this.frame;
       this.status.textContent = stopReason ? `Ultimo fotogramma · ${stopReason}`
-        : ({traccia: 'Traccia in corso', raccordo: 'Raccordo in corso', rotazione: 'Rotazione sul posto'})[phase];
+        : ({traccia: 'Traccia in corso', raccordo: 'Raccordo in corso', allineamento: 'Verifica ingresso',
+            rotazione: 'Rotazione sul posto'})[phase];
       this.metrics.textContent = [
         lookahead_m == null ? null : `Look-ahead ${lookahead_m.toFixed(2)} m`,
         `${repeat_loop ? 'Fine del giro' : 'Traccia rimanente'} ${remaining_m.toFixed(2)} m`,

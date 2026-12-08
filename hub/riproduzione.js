@@ -17,8 +17,7 @@
   const perimeterUrl = '/api/v1/map/perimeters';
   const presetsUrl = '/api/v1/map/replay-presets';
   const parameterLabels = {
-    lookahead_m: 'Look-ahead fino a 20° (m)', lookahead_45_m: 'Look-ahead a 45° (m)',
-    lookahead_70_m: 'Look-ahead da 70° (m)', steering_gain: 'Guadagno sterzo (×)',
+    steering_gain: 'Guadagno sterzo (×)',
     track_error_m: 'Scostamento su traccia (m)', approach_error_m: 'Scostamento sul raccordo (m)',
     speed_scale: 'Velocità registrata (%)', max_speed_mps: 'Limite velocità comandata (m/s)',
     cruise_mps: 'Crociera di riserva (m/s)', pivot_drift_m: 'Traslazione in rotazione (m)',
@@ -99,6 +98,8 @@
   const traceRecordings = [];
   let activeTraceSegment = null;
   let recordedTraceLayer = null;
+  let recordedTraceSection = null;
+  const recordedTraceStyle = {color: '#e879f9', weight: 3, interactive: false, pmIgnore: true};
   let presets = [];
   let savingPreset = false;
   const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'alignment'];
@@ -156,30 +157,6 @@
         : 'Registrazione errori automatica attiva.');
   }
 
-  function drawLookaheadCurve() {
-    const canvas = $('replay-lookahead-curve');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const values = ['lookahead_m', 'lookahead_45_m', 'lookahead_70_m'].map(key => $('parameter-' + key).valueAsNumber);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (values.some(value => !Number.isFinite(value))) return;
-    const px = angle => 20 + angle * 3.6;
-    const py = meters => 65 - meters * 17;
-    ctx.strokeStyle = '#7dd3fc';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(px(0), py(values[0]));
-    [20, 45, 70, 75].forEach((angle, i) => ctx.lineTo(px(angle), py(values[Math.min(i, 2)])));
-    ctx.stroke();
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '12px system-ui';
-    ctx.textAlign = 'center';
-    [20, 45, 70].forEach((angle, i) => {
-      ctx.fillText(`${angle}°`, px(angle), 86);
-      ctx.fillText(`${values[i]} m`, px(angle), Math.max(12, py(values[i]) - 7));
-    });
-  }
-
   function renderActiveParameters() {
     if (!parameterCapability) return;
     for (const [key, spec] of Object.entries(parameterCapability.fields)) {
@@ -195,7 +172,6 @@
     for (const [key, spec] of Object.entries(parameterCapability.fields)) {
       $('parameter-' + key).value = displayParameter(key, values[key] ?? spec.default);
     }
-    drawLookaheadCurve();
   }
 
   function readParameterDraft() {
@@ -211,9 +187,6 @@
         throw new Error(`${parameterLabels[key]} richiede una percentuale intera.`);
       }
       values[key] = key === 'speed_scale' ? input.valueAsNumber / 100 : input.valueAsNumber;
-    }
-    if (values.lookahead_m < values.lookahead_45_m || values.lookahead_45_m < values.lookahead_70_m) {
-      throw new Error('Il look-ahead deve diminuire da 20° a 70°.');
     }
     if (values.cruise_mps >= values.max_speed_mps) throw new Error('La crociera deve essere inferiore al limite del set.');
     if (values.pwm_min_pct > values.pwm_max_pct) throw new Error('Il PWM minimo deve essere al massimo pari al PWM massimo.');
@@ -239,12 +212,16 @@
   }
 
   function setupParameters(capability, connected = false) {
+    const roverFields = {...capability?.fields, ...capability?.additional_fields};
     parameterCapability = capability && {
-      ...capability, fields: {...capability.fields, ...capability.additional_fields},
+      ...capability,
+      fields: Object.fromEntries(Object.entries(roverFields).filter(([key]) => Object.hasOwn(parameterLabels, key))),
     };
     activeParameters = null;
     $('replay-parameters').hidden = false;
     const {fields = {}, limits} = parameterCapability ?? {};
+    show('replay-fixed-lookahead', Number.isFinite(capability?.fixed_lookahead_m)
+      ? `${meters(capability.fixed_lookahead_m)} fisso` : connected ? 'Aggiorna il Rover' : '—');
     const table = $('replay-parameter-values');
     table.replaceChildren();
     for (const [key, title] of Object.entries(parameterLabels)) {
@@ -265,7 +242,6 @@
       Object.assign(input, {id: label.htmlFor, name: key, type: 'number',
         min: displayParameter(key, spec.min), max: displayParameter(key, spec.max),
         step: 'any', required: true, disabled: true});
-      if (key.startsWith('lookahead_')) input.oninput = drawLookaheadCurve;
       row.insertCell().append(input);
     }
     $('replay-profile-limits').hidden = !limits;
@@ -304,24 +280,31 @@
 
   function startTraceSegment(resumed) {
     let recording = traceRecordings.at(-1);
+    const keepLayer = resumed && recording && recording === chosenRecordedTrace();
+    const chooser = $('replay-trace-choice');
     if (!resumed || !recording) {
       recording = {filename: selection.filename, device: selection.device, segments: []};
-      const chooser = $('replay-trace-choice');
       const index = traceRecordings.push(recording) - 1;
       chooser.add(new Option(`Prova ${index + 1} · ${new Date().toLocaleTimeString('it-IT')}`, index));
-      chooser.value = String(index);
       $('replay-trace-history').hidden = index === 0;
     }
+    chooser.value = String(traceRecordings.length - 1);
     activeTraceSegment = {startedAt: Date.now() / 1000, resumed, parameters: activeParameters, samples: [], stop: null};
     recording.segments.push(activeTraceSegment);
-    renderRecordedTrace();
+    if (keepLayer) recordedTraceSection = null;
+    renderRecordedTrace(!keepLayer);
   }
 
   function appendTraceSamples(samples = []) {
     if (!activeTraceSegment) return;
     const recorded = activeTraceSegment.samples;
+    const plotLive = chosenRecordedTrace()?.segments.includes(activeTraceSegment) && geoMap;
+    if (plotLive && !recordedTraceLayer) renderRecordedTrace();
     for (const sample of samples) {
-      if (sample.sequence > (recorded.at(-1)?.sequence ?? -1)) recorded.push(sample);
+      const previous = recorded.at(-1);
+      if (sample.sequence <= (previous?.sequence ?? -1)) continue;
+      recorded.push(sample);
+      if (plotLive) plotTraceSample(sample, previous);
     }
   }
 
@@ -330,14 +313,36 @@
     activeTraceSegment.stop = {timestamp: Date.now() / 1000, reason, last_pwm: lastPwm,
       missing_samples: Number.isInteger(expectedCount) ? expectedCount - activeTraceSegment.samples.length : null};
     activeTraceSegment = null;
-    renderRecordedTrace();
+    renderRecordedTrace(false);
   }
 
   function chosenRecordedTrace() {
     return traceRecordings[$('replay-trace-choice').value];
   }
 
-  function renderRecordedTrace() {
+  function plotTraceSample(sample, previous) {
+    if (!sample.fix_valid) {
+      recordedTraceSection = null;
+      return;
+    }
+    const position = [sample.lat, sample.lon];
+    if (!recordedTraceSection || sample.sequence !== (previous?.sequence ?? -1) + 1) {
+      const marker = L.circleMarker(position, {...recordedTraceStyle, radius: 3, fillOpacity: 1});
+      recordedTraceLayer.addLayer(marker);
+      recordedTraceSection = {position, marker, line: null};
+      $('replay-trace-legend').hidden = false;
+    } else if (sample.fix_timestamp !== previous.fix_timestamp) {
+      if (recordedTraceSection.line) recordedTraceSection.line.addLatLng(position);
+      else {
+        recordedTraceLayer.removeLayer(recordedTraceSection.marker);
+        const line = L.polyline([recordedTraceSection.position, position], recordedTraceStyle);
+        recordedTraceLayer.addLayer(line);
+        recordedTraceSection.line = line;
+      }
+    }
+  }
+
+  function renderRecordedTrace(redraw = true) {
     const recording = chosenRecordedTrace();
     const segments = recording?.segments ?? [];
     const capturing = segments.includes(activeTraceSegment);
@@ -351,31 +356,20 @@
         : `${count} campioni in memoria. Scarica la traccia per conservarla.`);
     } else show('replay-trace-status', 'La registrazione parte con Avvia riproduzione.');
 
+    if (!redraw && recordedTraceLayer) return;
     recordedTraceLayer?.remove();
     recordedTraceLayer = null;
     $('replay-trace-legend').hidden = true;
-    if (!geoMap || !count || capturing) return;
-    const sections = [];
+    if (!geoMap || !recording) return;
+    recordedTraceLayer = L.featureGroup().addTo(geoMap);
     for (const {samples} of segments) {
-      let section = null;
+      recordedTraceSection = null;
       let previous = null;
       for (const sample of samples) {
-        if (!sample.fix_valid) section = null;
-        else {
-          if (!section || sample.sequence !== previous.sequence + 1) {
-            section = [];
-            sections.push(section);
-          }
-          if (!section.length || sample.fix_timestamp !== previous.fix_timestamp) section.push([sample.lat, sample.lon]);
-        }
+        plotTraceSample(sample, previous);
         previous = sample;
       }
     }
-    if (!sections.length) return;
-    const style = {color: '#e879f9', weight: 3, interactive: false, pmIgnore: true};
-    recordedTraceLayer = L.featureGroup(sections.map(points => points.length === 1
-      ? L.circleMarker(points[0], {...style, radius: 3, fillOpacity: 1}) : L.polyline(points, style))).addTo(geoMap);
-    $('replay-trace-legend').hidden = false;
   }
 
   function exportRecordedTrace() {
@@ -1784,7 +1778,8 @@
   $('center-trace').onclick = () => {
     if (geoMap && geoRoute) {
       const bounds = geoRoute.getBounds();
-      if (recordedTraceLayer) bounds.extend(recordedTraceLayer.getBounds());
+      const recordedBounds = recordedTraceLayer?.getBounds();
+      if (recordedBounds?.isValid()) bounds.extend(recordedBounds);
       if (roverMarker) bounds.extend(roverMarker.getLatLng());
       geoMap.fitBounds(bounds.pad(0.25), {maxZoom: 19});
     } else if (roverMarker) geoMap.setView(roverMarker.getLatLng(), 19);
