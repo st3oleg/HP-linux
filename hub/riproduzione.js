@@ -161,7 +161,9 @@
     $('save-rover-fence').disabled = !(fence && (shared || ws?.readyState === WebSocket.OPEN));
     const editable = shared && geoMap && editedPoints?.length >= 2 && !validating && !savingTrace
       && !deletingTrace && controlState === 'idle';
-    for (const id of ['trace-endpoint', 'trace-line-tool', 'trace-trim-tool', 'trace-copy-name']) $(id).disabled = !editable;
+    for (const id of ['trace-endpoint', 'trace-line-tool', 'trace-trim-tool', 'trace-close', 'trace-copy-name']) {
+      $(id).disabled = !editable;
+    }
     $('trace-undo').disabled = !editable || !undoTrace.length;
     $('trace-redo').disabled = !editable || !redoTrace.length;
     $('trace-save').disabled = !editable || !undoTrace.length;
@@ -970,7 +972,8 @@
       editedPoints = valid.length === mission.points.length ? valid : null;
       undoTrace.length = redoTrace.length = 0;
       $('trace-copy-name').value = `${String(mission.mission || filename.replace(/\.json$/i, '')).slice(0, 68)} modificata`;
-      setTraceTool(null, editedPoints?.length >= 2 ? 'Scegli Linea o Ritaglia.' : 'Servono almeno due punti con coordinate valide.');
+      setTraceTool(null, editedPoints?.length >= 2 ? 'Scegli Linea, Ritaglia o Collega inizio-fine.'
+        : 'Servono almeno due punti con coordinate valide.');
     }
     show('trace-title', valid.length ? '' : 'La traccia non contiene coordinate valide.');
     refreshReady();
@@ -1242,19 +1245,31 @@
     }
   }
 
-  function activateTraceTool(tool) {
-    const mode = $('trace-endpoint').value;
+  function closeTraceLoop() {
     geoMap.pm?.disableDraw();
     if (geoMap.pm?.globalEditModeEnabled()) geoMap.pm.disableGlobalEditMode();
-    if (tool === 'line' && mode === 'join') {
-      setTraceTool(null, '');
-      try {
-        applyTraceEdit(addLine(editedPoints, mode, editedPoints[0]));
-      } catch (error) {
-        show('trace-editor-status', error.message);
+    setTraceTool(null, '');
+    try {
+      const points = addLine(editedPoints, 'join', editedPoints[0]);
+      if (points === editedPoints) {
+        show('trace-editor-status', 'La traccia è già chiusa.');
+      } else {
+        applyTraceEdit(points);
+        show('trace-editor-status', 'Arrivo collegato alla partenza. Premi Salva copia.');
       }
+    } catch (error) {
+      show('trace-editor-status', error.message);
+    }
+  }
+
+  function activateTraceTool(tool) {
+    const mode = $('trace-endpoint').value;
+    if (tool === 'line' && mode === 'join') {
+      closeTraceLoop();
       return;
     }
+    geoMap.pm?.disableDraw();
+    if (geoMap.pm?.globalEditModeEnabled()) geoMap.pm.disableGlobalEditMode();
     const detail = tool === 'line' ? 'Clicca sulla mappa per aggiungere un segmento dall’estremità scelta.'
       : mode === 'join' ? 'Clicca sull’incrocio per tenere il giro e tagliare le due code.'
       : 'Clicca sulla traccia nel punto di taglio. Verrà rimossa l’estremità scelta.';
@@ -1352,9 +1367,10 @@
     };
   }
   $('delete-trace').onclick = deleteSelectedTrace;
-  $('trace-endpoint').onchange = () => setTraceTool(null, 'Scegli Linea o Ritaglia.');
+  $('trace-endpoint').onchange = () => setTraceTool(null, 'Scegli Linea, Ritaglia o Collega inizio-fine.');
   $('trace-line-tool').onclick = () => activateTraceTool('line');
   $('trace-trim-tool').onclick = () => activateTraceTool('trim');
+  $('trace-close').onclick = closeTraceLoop;
   $('trace-undo').onclick = () => {
     redoTrace.push(editedPoints);
     editedPoints = undoTrace.pop();
