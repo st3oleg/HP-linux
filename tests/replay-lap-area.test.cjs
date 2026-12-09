@@ -45,3 +45,17 @@ test('counts distinct FIX and leaves gaps in coverage', () => {
   near(area.laps.get(0).covered, 1.5);
   near(area.laps.get(0).area, 0.75);
 });
+
+test('keeps the three largest geometric errors from distinct FIX in the trace phase', () => {
+  const area = new ReplayLapArea(square, false);
+  area.add(sample(0, 2, 0.2, 2));
+  area.add(sample(1, 3, 0.4, 3));
+  area.add({...sample(2, 3, 0.9, 3), fix_timestamp: 101});
+  area.add({...sample(3, 4, 0.8, 4), phase: 'rotazione'});
+  area.add(sample(4, 5, -0.5, 5));
+  area.breakSection();
+  area.add({...sample(0, 5, -0.5, 5), fix_timestamp: 104});
+  area.add({...sample(1, 6, 0.3, 6), fix_timestamp: 105});
+  assert.deepEqual(area.peaks.map(p => Math.round(p.distance * 10)), [5, 4, 3]);
+  assert.equal(area.laps.size, 0);
+});

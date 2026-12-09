@@ -99,6 +99,7 @@
   const traceRecordings = [];
   let activeTraceSegment = null;
   let recordedTraceLayer = null;
+  let recordedPeaksLayer = null;
   let recordedTraceSection = null;
   const recordedTraceStyle = {color: '#e879f9', weight: 3, interactive: false, pmIgnore: true};
   const replayNumber = new Intl.NumberFormat('it-IT', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -287,7 +288,7 @@
     if (!resumed || !recording) {
       recording = {filename: selection.filename, device: selection.device, segments: []};
       const points = selectedTrace?.mission.points;
-      if (repeatLoop && points?.length > 1) recording.lapArea = new globalThis.ReplayLapArea(points);
+      if (points?.length > 1) recording.lapArea = new globalThis.ReplayLapArea(points, repeatLoop);
       const index = traceRecordings.push(recording) - 1;
       chooser.add(new Option(`Prova ${index + 1} · ${new Date().toLocaleTimeString('it-IT')}`, index));
       $('replay-trace-history').hidden = index === 0;
@@ -307,6 +308,7 @@
     const selectedRecording = chosenRecordedTrace();
     const isSelected = selectedRecording?.segments.includes(activeTraceSegment);
     const plotLive = isSelected && geoMap;
+    const previousPeaks = activeTraceSegment.lapArea?.peaks;
     let areaChanged = false;
     if (plotLive && !recordedTraceLayer) renderRecordedTrace();
     for (const sample of samples) {
@@ -317,6 +319,7 @@
       if (plotLive) plotTraceSample(sample, previous);
     }
     if (isSelected && areaChanged) renderLapArea(selectedRecording);
+    if (plotLive && previousPeaks !== activeTraceSegment.lapArea?.peaks) renderTracePeaks(selectedRecording);
   }
 
   function finishTraceSegment(reason, expectedCount, lastPwm) {
@@ -368,11 +371,17 @@
         : `${count} campioni in memoria. Scarica la traccia per conservarla.`);
     } else show('replay-trace-status', 'La registrazione parte con Avvia riproduzione.');
 
-    if (!redraw && recordedTraceLayer) return;
+    if (!redraw && recordedTraceLayer) {
+      renderTracePeaks(recording);
+      return;
+    }
     recordedTraceLayer?.remove();
     recordedTraceLayer = null;
     $('replay-trace-legend').hidden = true;
-    if (!geoMap || !recording) return;
+    if (!geoMap || !recording) {
+      renderTracePeaks(null);
+      return;
+    }
     recordedTraceLayer = L.featureGroup().addTo(geoMap);
     for (const {samples} of segments) {
       recordedTraceSection = null;
@@ -382,12 +391,33 @@
         previous = sample;
       }
     }
+    renderTracePeaks(recording);
+  }
+
+  function renderTracePeaks(recording) {
+    recordedPeaksLayer?.clearLayers();
+    const summary = recording?.lapArea;
+    const peaks = summary?.peaks ?? [];
+    $('replay-peak-legend').hidden = !geoMap || !peaks.length;
+    if (!geoMap || !peaks.length) return;
+    recordedPeaksLayer ??= L.featureGroup().addTo(geoMap);
+    for (let index = peaks.length - 1; index >= 0; index--) {
+      const {lat, lon, progress, distance} = peaks[index];
+      const lap = summary.cyclic ? Math.floor(progress / summary.length) : 0;
+      const station = progress - lap * summary.length;
+      const where = summary.cyclic ? `giro ${lap + 1}, m ${replayNumber.format(station)}`
+        : `m ${replayNumber.format(station)}`;
+      L.circleMarker([lat, lon], {
+        radius: 5, color: '#431407', weight: 1.5, fillColor: '#fb923c', fillOpacity: 1, pmIgnore: true,
+      }).bindTooltip(`Picco ${index + 1} · ${replayNumber.format(distance * 100)} cm · ${where}`)
+        .addTo(recordedPeaksLayer);
+    }
   }
 
   function renderLapArea(recording) {
     const summary = recording?.lapArea;
-    $('replay-lap-area').hidden = !summary;
-    if (!summary) return;
+    $('replay-lap-area').hidden = !summary?.cyclic;
+    if (!summary?.cyclic) return;
     $('replay-lap-area-empty').hidden = summary.laps.size > 0;
     const list = $('replay-lap-area-list');
     let rowIndex = 0;

@@ -23,11 +23,14 @@
   }
 
   class ReplayLapArea {
-    constructor(points) {
+    constructor(points, cyclic = true) {
       this.origin = points[0];
+      this.cyclic = cyclic;
       this.length = 0;
       this.edges = [];
       this.laps = new Map();
+      this.peaks = [];
+      this.latestPeakFix = -Infinity;
       this.end = 0;
       const path = [[0, 0]];
       for (let i = 1; i < points.length; i++) {
@@ -57,10 +60,14 @@
 
     project(sample) {
       const [x, y] = localPoint(sample, this.origin);
-      const lower = Math.max(0, sample.progress_m - projectionWindowM);
-      const upper = sample.progress_m + projectionWindowM;
+      const progressOnRoute = this.cyclic ? sample.progress_m : Math.min(sample.progress_m, this.length);
+      const lower = Math.max(0, progressOnRoute - projectionWindowM);
+      const upper = this.cyclic ? progressOnRoute + projectionWindowM
+        : Math.min(this.length, progressOnRoute + projectionWindowM);
+      const firstLap = this.cyclic ? Math.floor(lower / this.length) : 0;
+      const lastLap = this.cyclic ? Math.floor(upper / this.length) : 0;
       let nearest = null;
-      for (let lap = Math.floor(lower / this.length); lap <= Math.floor(upper / this.length); lap++) {
+      for (let lap = firstLap; lap <= lastLap; lap++) {
         for (const {start, offset, distance, dx, dy} of this.edges) {
           const begin = lap * this.length + offset;
           if (begin + distance < lower) continue;
@@ -93,6 +100,16 @@
       }
       this.lastFix = sample.fix_timestamp;
       const point = this.project(sample);
+      if (!point) return false;
+      if (sample.fix_timestamp > this.latestPeakFix) {
+        this.latestPeakFix = sample.fix_timestamp;
+        const distance = Math.abs(point.error);
+        if (this.peaks.length < 3 || distance > this.peaks.at(-1).distance) {
+          const peak = {lat: sample.lat, lon: sample.lon, progress: point.progress, distance};
+          this.peaks = [...this.peaks, peak].sort((a, b) => b.distance - a.distance).slice(0, 3);
+        }
+      }
+      if (!this.cyclic) return false;
       const previous = this.previous;
       if (previous && point.progress < previous.progress) return false;
       this.previous = point;
