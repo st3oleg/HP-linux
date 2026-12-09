@@ -95,7 +95,9 @@
     .drive-motors #replay-live-status dl{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:5px 10px;margin-bottom:0}
     .drive-motors #approach-label,.drive-motors #approach-status,
     .drive-motors #replay-actuation-label,.drive-motors #replay-actuation{display:none}
-    #replay-lap-area-list{margin:6px 0;padding-inline-start:1.5em}
+    #replay-lap-area{margin-top:12px}
+    #replay-lap-area h3{margin:0}
+    #replay-lap-area-list{margin:6px 0 0;padding-inline-start:1.5em}
     @container (max-width:510px){
       .drive-motors-layout{grid-template-columns:minmax(0,1fr)}
     }
@@ -255,11 +257,6 @@
       <select id="replay-trace-choice"></select>
     </div>
     <button id="replay-trace-download" type="button" class="secondary" disabled>Scarica traccia percorsa</button>
-    <section id="replay-lap-area" hidden>
-      <h3>Area tra le tracce per giro</h3>
-      <p id="replay-lap-area-empty" class="muted">In attesa di campioni sulla traccia.</p>
-      <ul id="replay-lap-area-list"></ul>
-    </section>
     <p id="replay-drive-status" role="status">Collega il Rover, fermalo e valida la posa oppure usa Aggancia da qui.</p>
     <dl id="replay-checks" aria-label="Controlli di avvio">
       <dt>Collegamento Rover</dt><dd id="check-link">○ In attesa</dd>
@@ -287,6 +284,11 @@
       <dt>Bersaglio locale</dt><dd id="target">—</dd>
       <dt id="replay-actuation-label">Attuazione</dt><dd id="replay-actuation">In attesa di validazione.</dd>
     </dl>
+    <section id="replay-lap-area" aria-labelledby="replay-lap-area-heading" hidden>
+      <h3 id="replay-lap-area-heading">Area tra le tracce per giro</h3>
+      <p id="replay-lap-area-empty" class="muted">In attesa di campioni sulla traccia.</p>
+      <ul id="replay-lap-area-list"></ul>
+    </section>
   </section>
   </main>
   <div class="pane-divider" id="pane-divider" role="separator" aria-label="Larghezza colonna impostazioni" aria-orientation="vertical" aria-controls="settings-pane" aria-valuemin="32" aria-valuemax="68" aria-valuenow="50" tabindex="0"></div>
