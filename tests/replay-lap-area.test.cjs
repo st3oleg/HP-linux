@@ -1,0 +1,47 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+require('../hub/replay-lap-area.js');
+
+const degreesPerMeter = 180 / (Math.PI * 6371000);
+const fix = (x, y) => ({
+  lat: y * degreesPerMeter,
+  lon: x * degreesPerMeter / Math.cos(y / (2 * 6371000)),
+});
+const square = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]].map(([x, y]) => fix(x, y));
+const sample = (sequence, x, y, progress) => ({
+  ...fix(x, y), sequence, progress_m: progress,
+  fix_timestamp: sequence + 100, fix_valid: true, phase: 'traccia',
+});
+const near = (value, expected) => assert(Math.abs(value - expected) < 1e-8, `${value} != ${expected}`);
+
+test('adds both lobes when the Rover crosses the saved trace', () => {
+  const area = new ReplayLapArea(square);
+  area.add(sample(0, 2, 0.5, 2));
+  area.add(sample(1, 3, -0.5, 3));
+  near(area.laps.get(0).area, 0.25);
+  near(area.laps.get(0).covered, 1);
+});
+
+test('splits the area covered between consecutive FIX at the lap boundary', () => {
+  const area = new ReplayLapArea(square);
+  area.add(sample(0, 0, 0.5, 39.5));
+  area.add(sample(1, 0.5, 0, 40.5));
+  near(area.laps.get(0).covered, 0.5);
+  near(area.laps.get(1).covered, 0.5);
+});
+
+test('counts distinct FIX and leaves gaps in coverage', () => {
+  const area = new ReplayLapArea(square);
+  area.add(sample(0, 2, 0.5, 2));
+  area.add({...sample(1, 3, 0.5, 3), fix_timestamp: 100});
+  area.add(sample(2, 2.5, 0.5, 2.5));
+  area.add({...sample(3, 3, 0.5, 3), fix_valid: false});
+  area.add(sample(4, 3.5, 0.5, 3.5));
+  area.add(sample(6, 4.5, 0.5, 4.5));
+  area.add(sample(7, 5, 0.5, 5));
+  area.breakSection();
+  area.add(sample(0, 5.5, 0.5, 5.5));
+  area.add(sample(1, 6, 0.5, 6));
+  near(area.laps.get(0).covered, 1.5);
+  near(area.laps.get(0).area, 0.75);
+});

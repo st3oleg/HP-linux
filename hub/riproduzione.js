@@ -95,11 +95,13 @@
   let activeParameters = null;
   let pendingParameterApply = null;
   let traceRecordingSupported = false;
+  let repeatLoop = false;
   const traceRecordings = [];
   let activeTraceSegment = null;
   let recordedTraceLayer = null;
   let recordedTraceSection = null;
   const recordedTraceStyle = {color: '#e879f9', weight: 3, interactive: false, pmIgnore: true};
+  const replayNumber = new Intl.NumberFormat('it-IT', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   let presets = [];
   let savingPreset = false;
   const validationChecks = ['mission', 'fence', 'profile', 'rtk', 'rtcm', 'alignment'];
@@ -284,12 +286,16 @@
     const chooser = $('replay-trace-choice');
     if (!resumed || !recording) {
       recording = {filename: selection.filename, device: selection.device, segments: []};
+      const points = selectedTrace?.mission.points;
+      if (repeatLoop && points?.length > 1) recording.lapArea = new globalThis.ReplayLapArea(points);
       const index = traceRecordings.push(recording) - 1;
       chooser.add(new Option(`Prova ${index + 1} · ${new Date().toLocaleTimeString('it-IT')}`, index));
       $('replay-trace-history').hidden = index === 0;
     }
     chooser.value = String(traceRecordings.length - 1);
-    activeTraceSegment = {startedAt: Date.now() / 1000, resumed, parameters: activeParameters, samples: [], stop: null};
+    recording.lapArea?.breakSection();
+    activeTraceSegment = {startedAt: Date.now() / 1000, resumed, parameters: activeParameters,
+      samples: [], stop: null, lapArea: recording.lapArea};
     recording.segments.push(activeTraceSegment);
     if (keepLayer) recordedTraceSection = null;
     renderRecordedTrace(!keepLayer);
@@ -298,14 +304,19 @@
   function appendTraceSamples(samples = []) {
     if (!activeTraceSegment) return;
     const recorded = activeTraceSegment.samples;
-    const plotLive = chosenRecordedTrace()?.segments.includes(activeTraceSegment) && geoMap;
+    const selectedRecording = chosenRecordedTrace();
+    const isSelected = selectedRecording?.segments.includes(activeTraceSegment);
+    const plotLive = isSelected && geoMap;
+    let areaChanged = false;
     if (plotLive && !recordedTraceLayer) renderRecordedTrace();
     for (const sample of samples) {
       const previous = recorded.at(-1);
       if (sample.sequence <= (previous?.sequence ?? -1)) continue;
       recorded.push(sample);
+      if (activeTraceSegment.lapArea?.add(sample)) areaChanged = true;
       if (plotLive) plotTraceSample(sample, previous);
     }
+    if (isSelected && areaChanged) renderLapArea(selectedRecording);
   }
 
   function finishTraceSegment(reason, expectedCount, lastPwm) {
@@ -344,6 +355,7 @@
 
   function renderRecordedTrace(redraw = true) {
     const recording = chosenRecordedTrace();
+    renderLapArea(recording);
     const segments = recording?.segments ?? [];
     const capturing = segments.includes(activeTraceSegment);
     const count = segments.reduce((total, segment) => total + segment.samples.length, 0);
@@ -370,6 +382,23 @@
         previous = sample;
       }
     }
+  }
+
+  function renderLapArea(recording) {
+    const summary = recording?.lapArea;
+    $('replay-lap-area').hidden = !summary;
+    if (!summary) return;
+    $('replay-lap-area-empty').hidden = summary.laps.size > 0;
+    const list = $('replay-lap-area-list');
+    let rowIndex = 0;
+    for (const [index, lap] of summary.laps) {
+      const row = list.children[rowIndex++] ?? list.appendChild(document.createElement('li'));
+      const partial = lap.covered < summary.length - 1e-6
+        ? ` · parziale, ${replayNumber.format(lap.covered)} di ${replayNumber.format(summary.length)} m` : '';
+      const text = `Giro ${index + 1} · ${replayNumber.format(lap.area)} m²${partial}`;
+      if (row.textContent !== text) row.textContent = text;
+    }
+    while (list.children.length > rowIndex) list.lastElementChild.remove();
   }
 
   function exportRecordedTrace() {
@@ -607,7 +636,24 @@
       : preview.remaining_route_m == null ? 'Distanza dalla meta' : 'Traccia rimanente');
     show('goal', meters(preview.remaining_route_m ?? preview.goal_distance_m));
     show('curvature', preview.curvature_1pm == null ? '—' : `${preview.curvature_1pm} 1/m`);
-    show('target', preview.target ? `${preview.target.x_east_m} m est, ${preview.target.y_north_m} m nord` : '—');
+    showLocalTarget(preview.target?.x_east_m, preview.target?.y_north_m);
+  }
+
+  function showLocalTarget(east, north) {
+    show('target', Number.isFinite(east) && Number.isFinite(north)
+      ? `${replayNumber.format(east)} m est, ${replayNumber.format(north)} m nord` : '—');
+  }
+
+  function renderLiveGuidance(view = {}) {
+    const remaining = view.remaining_route_m ?? (view.phase === 'traccia' ? view.remaining_m : null);
+    show('heading', view.heading_source);
+    show('cross', meters(view.cross_track_error_m));
+    show('clearance', meters(view.boundary_clearance_m));
+    show('goal-label', remaining == null ? 'Distanza dalla meta'
+      : view.repeat_loop ? 'Distanza alla fine del giro' : 'Traccia rimanente');
+    show('goal', meters(remaining ?? view.goal_distance_m));
+    show('curvature', view.curvature == null ? '—' : `${view.curvature} 1/m`);
+    showLocalTarget(view.target?.[0], view.target?.[1]);
   }
 
   function drawApproach(segment, detail) {
@@ -797,6 +843,7 @@
         clearTimeout(calibrationTimer);
         clearTimeout(restoreTimer);
         controlSocket = null;
+        renderLiveGuidance();
         headingMeasurement = null;
         calibratedOnRover = stationaryCompass = runRequested = pauseRequested = false;
         manualRequested = manualKey = null;
@@ -831,7 +878,10 @@
           return;
         }
         if (data.state === 'guidance_view') {
-          if (controlState === 'running') guidanceView?.update(data.view);
+          if (['running', 'stopping'].includes(controlState) && data.view) {
+            if (controlState === 'running') guidanceView?.update(data.view);
+            renderLiveGuidance(data.view);
+          }
           return;
         }
         acknowledgeRoverTraffic();
@@ -943,6 +993,7 @@
             if (parameterCapability) show('replay-parameters-status', data.detail);
           } else if (data.state === 'stopped') {
             guidanceView?.update(data.view, detail);
+            if (data.view) renderLiveGuidance(data.view);
             markCheck('position-check', null, 'Da rivalidare prima di ripartire');
             show('reason', paused ? 'Pausa operatore' : data.detail);
             if (['Comando di presenza operatore scaduto', 'Collegamento di supervisione senza risposta',
@@ -966,6 +1017,7 @@
           recoveryAttempt = null;
           renderChecks(data.checks);
           const validation = data.validation;
+          repeatLoop = validation?.repeat_loop === true;
           if (candidateRunSelection && !validation?.resumed) {
             runSelection = candidateRunSelection;
             resumeAvailable = false;
@@ -999,6 +1051,7 @@
           if (controlState === 'ready' && runRequested) {
             runStarted = true;
             guidanceView?.reset();
+            renderLiveGuidance();
             setControlState('running', data.detail);
             warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
           }
@@ -1971,9 +2024,10 @@
     $('replay-workspace').hidden = true;
     $('drive-nav').hidden = $('drive-board').hidden = false;
     $('drive-map').prepend($('geo-map'));
+    $('drive-motors-layout').append($('replay-live-status'));
     $('drive-toolbar').append($('replay-stop'));
     $('drive-scroll').append($('fence-status'), $('replay-heading-calibration'), $('replay-live-actions'),
-      $('replay-drive'), $('replay-live-status'));
+      $('replay-drive'));
     renderDiagnostics();
     $('replay-diagnostics-download').onclick = exportDiagnostics;
     $('replay-trace-choice').onchange = renderRecordedTrace;
