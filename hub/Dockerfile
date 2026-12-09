@@ -6,6 +6,7 @@ COPY hub/app.py hub/dashboard.html hub/dashboard-background.png hub/collect_base
 COPY schemas/hub-event-v1.schema.json ./schema.json
 COPY hub/map_store.py hub/index.html hub/impostazioni_widgets.html hub/scatter_analysis.html .
 COPY hub/recordings.py hub/vigneto.html hub/vineyard.js hub/registrazioni.html hub/riproduzione.html hub/riproduzione.js hub/autopilota.html .
+COPY hub/replay-control-worker.js .
 COPY hub/guidance-view.js hub/guidance-chassis.json .
 RUN install -d -o 10001 -g 10001 -m 0750 /app/map-data
 USER 10001:10001

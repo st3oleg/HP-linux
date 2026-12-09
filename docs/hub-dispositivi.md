@@ -76,10 +76,10 @@ bash hub/start-hub.sh
 curl -fsS http://127.0.0.1:8090/healthz
 ```
 
-Per verificare che la ricostruzione abbia incluso l'interfaccia e il modello della Vista di guida, controlla le rotte HTTP dal terminale HP.
+Per verificare che la ricostruzione abbia incluso l'interfaccia, il worker di supervisione e il modello della Vista di guida, controlla le rotte HTTP dal terminale HP.
 
 ```bash
-for asset in riproduzione.html guidance-view.js guidance-chassis.json; do
+for asset in riproduzione.html riproduzione.js replay-control-worker.js guidance-view.js guidance-chassis.json; do
   curl -fsS -o /dev/null "http://127.0.0.1:8090/$asset" || break
   printf '%s OK\n' "$asset"
 done

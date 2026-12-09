@@ -240,6 +240,10 @@ def register_recordings(app, here, devices, connect):
     def replay_js():
         return send_file(here / "riproduzione.js")
 
+    @app.get("/replay-control-worker.js")
+    def replay_control_worker_js():
+        return send_file(here / "replay-control-worker.js")
+
     @app.get("/guidance-view.js")
     def guidance_view_js():
         return send_file(here / "guidance-view.js")

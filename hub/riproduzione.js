@@ -631,7 +631,7 @@
 
   function sendControl(type, data = {}) {
     if (controlSocket?.readyState !== WebSocket.OPEN) return false;
-    controlSocket.send(JSON.stringify({type, ...data}));
+    controlSocket.send({type, ...data});
     return true;
   }
 
@@ -753,8 +753,13 @@
   function connectControl() {
     return new Promise((resolve, reject) => {
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
-      const socket = new WebSocket(url, replayProtocol);
-      let incompatible = false;
+      const worker = new Worker('/replay-control-worker.js?v=1');
+      const socket = {
+        url: url.href,
+        readyState: WebSocket.CONNECTING,
+        send: command => worker.postMessage({kind: 'command', command}),
+        close: () => closeControl(),
+      };
       let capabilitiesReceived = false;
       const previousResumeKey = runSelection && resumeKey;
       let nextResumeKey = null;
@@ -766,13 +771,16 @@
       }
       controlSocket = socket;
       const timeout = setTimeout(() => socket.close(), 4000);
-      socket.onopen = () => {
-        if (socket.protocol !== replayProtocol) {
-          incompatible = true;
-          socket.close();
+      function closeControl(incompatible = false) {
+        if (socket.readyState === WebSocket.CLOSED) return;
+        socket.readyState = WebSocket.CLOSED;
+        worker.terminate();
+        if (controlSocket !== socket) {
+          clearTimeout(timeout);
+          clearTimeout(restoreTimer);
+          reject(new Error('Connessione al Rover sostituita.'));
+          return;
         }
-      };
-      socket.onclose = () => {
         pendingParameterApply = null;
         stepSocket?.close();
         finishTraceSegment('Collegamento interrotto');
@@ -809,10 +817,8 @@
         show('replay-actuation', 'Collegamento interrotto');
         reject(new Error(incompatible ? 'Aggiorna il software del Rover e riprova.'
           : 'Controllo riproduzione non raggiungibile sul Rover.'));
-      };
-      socket.onmessage = event => {
-        const data = JSON.parse(event.data);
-        if (data.type !== 'replay_control') return;
+      }
+      function receiveControl(data) {
         if (data.state === 'trace_samples') {
           appendTraceSamples(data.samples);
           return;
@@ -878,9 +884,6 @@
         } else if (data.state === 'presence') {
           if (['ready', 'running'].includes(controlState)) {
             warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
-          }
-          if (runRequested && ['ready', 'running'].includes(controlState)) {
-            sendControl('hold', {challenge: data.challenge});
           }
         } else if (data.state === 'measuring' && controlState === 'connecting') {
           setControlState('measuring', data.detail);
@@ -1000,7 +1003,15 @@
             warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
           }
         }
+      }
+      worker.onmessage = ({data}) => {
+        if (controlSocket !== socket) return;
+        if (data.kind === 'open') socket.readyState = WebSocket.OPEN;
+        else if (data.kind === 'closed') closeControl(data.incompatible);
+        else if (data.kind === 'status') receiveControl(data.status);
       };
+      worker.onerror = worker.onmessageerror = () => closeControl();
+      worker.postMessage({kind: 'connect', url: socket.url, protocol: replayProtocol});
     });
   }
 
@@ -2191,6 +2202,7 @@
       }
       $('replay-start').onclick = () => {
         if (controlState !== 'ready' || runRequested || document.hidden || !document.hasFocus()) return;
+        if (!sendControl('start')) return;
         runRequested = true;
         setControlState('ready', 'Avvio richiesto…');
       };

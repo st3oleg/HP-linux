@@ -14,6 +14,7 @@
 !hub/vigneto.html
 !hub/riproduzione.html
 !hub/riproduzione.js
+!hub/replay-control-worker.js
 !hub/guidance-view.js
 !hub/guidance-chassis.json
 !hub/autopilota.html
