@@ -46,7 +46,7 @@ test('counts distinct FIX and leaves gaps in coverage', () => {
   near(area.laps.get(0).area, 0.75);
 });
 
-test('keeps the three largest geometric errors from distinct FIX in the trace phase', () => {
+test('ranks deviation episodes using distinct FIX in the trace phase', () => {
   const area = new ReplayLapArea(square, false);
   area.add(sample(0, 2, 0.2, 2));
   area.add(sample(1, 3, 0.4, 3));
@@ -58,4 +58,16 @@ test('keeps the three largest geometric errors from distinct FIX in the trace ph
   area.add({...sample(1, 6, 0.3, 6), fix_timestamp: 105});
   assert.deepEqual(area.peaks.map(p => Math.round(p.distance * 10)), [5, 4, 3]);
   assert.equal(area.laps.size, 0);
+});
+
+test('merges consecutive fixes from the same deviation and retains every episode', () => {
+  const area = new ReplayLapArea(square, false);
+  const errors = [0.2, 0.6, 0.4, -0.5, -0.4, 0.3, -0.2, 0.1];
+  errors.forEach((error, sequence) => {
+    const progress = 1 + sequence * 0.5;
+    area.add(sample(sequence, progress, error, progress));
+  });
+  assert.deepEqual(area.peaks.map(p => Math.round(p.distance * 10)), [6, 5, 3, 2, 1]);
+  near(area.peaks[0].progress, 1.5);
+  near(area.peaks[1].progress, 2.5);
 });

@@ -98,6 +98,12 @@
     #replay-lap-area{margin-top:12px}
     #replay-lap-area h3{margin:0}
     #replay-lap-area-list{margin:6px 0 0;padding-inline-start:1.5em}
+    #replay-peaks{margin-top:12px}
+    #replay-peaks h3{margin:0}
+    #replay-peaks-list{list-style:none;padding:0;margin:6px 0}
+    #replay-peaks-list button{margin:0 0 4px;padding:4px 8px;text-align:left;white-space:normal}
+    .replay-peak-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+    .replay-peak-nav button{margin:0;padding:4px 8px}
     @container (max-width:510px){
       .drive-motors-layout{grid-template-columns:minmax(0,1fr)}
     }
@@ -289,6 +295,15 @@
       <p id="replay-lap-area-empty" class="muted">In attesa di campioni sulla traccia.</p>
       <ul id="replay-lap-area-list"></ul>
     </section>
+    <section id="replay-peaks" aria-labelledby="replay-peaks-heading" hidden>
+      <h3 id="replay-peaks-heading">Picchi di scostamento</h3>
+      <ul id="replay-peaks-list"></ul>
+      <div class="replay-peak-nav">
+        <button id="replay-peaks-prev" class="secondary" type="button" aria-label="Picchi precedenti">Indietro</button>
+        <span id="replay-peaks-count" class="muted" role="status"></span>
+        <button id="replay-peaks-next" class="secondary" type="button" aria-label="Picchi successivi">Avanti</button>
+      </div>
+    </section>
   </section>
   </main>
   <div class="pane-divider" id="pane-divider" role="separator" aria-label="Larghezza colonna impostazioni" aria-orientation="vertical" aria-controls="settings-pane" aria-valuemin="32" aria-valuemax="68" aria-valuenow="50" tabindex="0"></div>
@@ -342,7 +357,7 @@
     <form method="dialog"><button type="submit">Chiudi</button></form>
   </dialog>
   <script src="guidance-view.js?v=3"></script>
-  <script src="replay-lap-area.js?v=2"></script>
-  <script src="riproduzione.js?v=41"></script>
+  <script src="replay-lap-area.js?v=3"></script>
+  <script src="riproduzione.js?v=42"></script>
 </body>
 </html>

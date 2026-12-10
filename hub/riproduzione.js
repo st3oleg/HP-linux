@@ -103,6 +103,7 @@
   let recordedPeaksLayer = null;
   let recordedTraceSection = null;
   const recordedTraceStyle = {color: '#e879f9', weight: 3, interactive: false, pmIgnore: true};
+  const peaksPerPage = 2;
   const replayNumber = new Intl.NumberFormat('it-IT', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   let presets = [];
   let savingPreset = false;
@@ -325,7 +326,7 @@
       if (plotLive) plotTraceSample(sample, previous);
     }
     if (isSelected && areaChanged) renderLapArea(selectedRecording);
-    if (plotLive && previousPeaks !== activeTraceSegment.lapArea?.peaks) renderTracePeaks(selectedRecording);
+    if (isSelected && previousPeaks !== activeTraceSegment.lapArea?.peaks) renderTracePeaks(selectedRecording);
   }
 
   function finishTraceSegment(reason, expectedCount, lastPwm) {
@@ -385,7 +386,7 @@
     recordedTraceLayer = null;
     $('replay-trace-legend').hidden = true;
     if (!geoMap || !recording) {
-      renderTracePeaks(null);
+      renderTracePeaks(recording);
       return;
     }
     recordedTraceLayer = L.featureGroup().addTo(geoMap);
@@ -404,20 +405,58 @@
     recordedPeaksLayer?.clearLayers();
     const summary = recording?.lapArea;
     const peaks = summary?.peaks ?? [];
+    $('replay-peaks').hidden = !peaks.length;
     $('replay-peak-legend').hidden = !geoMap || !peaks.length;
-    if (!geoMap || !peaks.length) return;
-    recordedPeaksLayer ??= L.featureGroup().addTo(geoMap);
-    for (let index = peaks.length - 1; index >= 0; index--) {
+    if (!peaks.length) return;
+    const lastPage = Math.ceil(peaks.length / peaksPerPage) - 1;
+    const page = Math.min(recording.peakPage ?? 0, lastPage);
+    const first = page * peaksPerPage;
+    const end = Math.min(first + peaksPerPage, peaks.length);
+    $('replay-peaks-prev').disabled = page === 0;
+    $('replay-peaks-next').disabled = page === lastPage;
+    const count = first + 1 === end ? `${end} di ${peaks.length}` : `${first + 1}–${end} di ${peaks.length}`;
+    if ($('replay-peaks-count').textContent !== count) show('replay-peaks-count', count);
+
+    if (geoMap) recordedPeaksLayer ??= L.featureGroup().addTo(geoMap);
+    const list = $('replay-peaks-list');
+    let firstMarker;
+    for (let index = first; index < end; index++) {
       const {lat, lon, progress, distance} = peaks[index];
       const lap = summary.cyclic ? Math.floor(progress / summary.length) : 0;
       const station = progress - lap * summary.length;
       const where = summary.cyclic ? `giro ${lap + 1}, m ${replayNumber.format(station)}`
         : `m ${replayNumber.format(station)}`;
-      L.circleMarker([lat, lon], {
-        radius: 5, color: '#431407', weight: 1.5, fillColor: '#fb923c', fillOpacity: 1, pmIgnore: true,
-      }).bindTooltip(`Picco ${index + 1} · ${replayNumber.format(distance * 100)} cm · ${where}`)
-        .addTo(recordedPeaksLayer);
+      const label = `Picco ${index + 1} · ${replayNumber.format(distance * 100)} cm · ${where}`;
+      const position = [lat, lon];
+      let marker;
+      if (geoMap) {
+        marker = L.circleMarker(position, {
+          radius: 5, color: '#431407', weight: 1.5, fillColor: '#fb923c', fillOpacity: 1, pmIgnore: true,
+        }).bindTooltip(label).addTo(recordedPeaksLayer);
+        firstMarker ??= marker;
+      }
+      const row = list.children[index - first] ?? list.appendChild(document.createElement('li'));
+      const button = row.firstElementChild ?? row.appendChild(document.createElement('button'));
+      button.type = 'button';
+      button.className = 'secondary';
+      button.disabled = !marker;
+      if (button.textContent !== label) button.textContent = label;
+      button.onclick = marker ? () => {
+        geoMap.panTo(position);
+        marker.openTooltip();
+      } : null;
     }
+    while (list.children.length > end - first) list.lastElementChild.remove();
+    firstMarker?.bringToFront();
+  }
+
+  function changePeakPage(direction) {
+    const recording = chosenRecordedTrace();
+    const count = recording?.lapArea?.peaks.length ?? 0;
+    if (!count) return;
+    const last = Math.ceil(count / peaksPerPage) - 1;
+    recording.peakPage = Math.max(0, Math.min(last, (recording.peakPage ?? 0) + direction));
+    renderTracePeaks(recording);
   }
 
   function renderLapArea(recording) {
@@ -2067,6 +2106,8 @@
     renderDiagnostics();
     $('replay-diagnostics-download').onclick = exportDiagnostics;
     $('replay-trace-choice').onchange = renderRecordedTrace;
+    $('replay-peaks-prev').onclick = () => changePeakPage(-1);
+    $('replay-peaks-next').onclick = () => changePeakPage(1);
     $('replay-trace-download').onclick = exportRecordedTrace;
     $('replay-preset').onchange = event => {
       const preset = presets.find(item => item.name === event.target.value);

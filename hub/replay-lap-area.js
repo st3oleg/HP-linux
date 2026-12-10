@@ -56,6 +56,7 @@
       this.previous = null;
       this.lastFix = null;
       this.sequence = null;
+      this.peakEpisode = null;
     }
 
     project(sample) {
@@ -88,14 +89,17 @@
     add(sample) {
       if (this.sequence !== null && sample.sequence !== this.sequence + 1) this.breakSection();
       this.sequence = sample.sequence;
+      if (sample.phase !== 'traccia') this.peakEpisode = null;
       if (!sample.fix_valid || (sample.phase !== 'traccia' && sample.phase !== 'rotazione')) {
         this.previous = this.lastFix = null;
+        this.peakEpisode = null;
         return false;
       }
       if (sample.phase === 'rotazione' || sample.fix_timestamp === this.lastFix) return false;
       if (this.length <= 0 || ![sample.lat, sample.lon, sample.progress_m, sample.fix_timestamp].every(Number.isFinite)
           || sample.progress_m < 0) {
         this.previous = this.lastFix = null;
+        this.peakEpisode = null;
         return false;
       }
       this.lastFix = sample.fix_timestamp;
@@ -103,11 +107,7 @@
       if (!point) return false;
       if (sample.fix_timestamp > this.latestPeakFix) {
         this.latestPeakFix = sample.fix_timestamp;
-        const distance = Math.abs(point.error);
-        if (this.peaks.length < 3 || distance > this.peaks.at(-1).distance) {
-          const peak = {lat: sample.lat, lon: sample.lon, progress: point.progress, distance};
-          this.peaks = [...this.peaks, peak].sort((a, b) => b.distance - a.distance).slice(0, 3);
-        }
+        this.updatePeak(sample, point);
       }
       if (!this.cyclic) return false;
       const previous = this.previous;
@@ -130,6 +130,26 @@
       }
       this.end = point.progress;
       return true;
+    }
+
+    updatePeak(sample, point) {
+      const side = Math.sign(point.error);
+      if (side === 0) {
+        this.peakEpisode = null;
+        return;
+      }
+      const episode = this.peakEpisode;
+      if (episode && episode.side === side && Math.abs(point.progress - episode.progress) <= maxInterpolationM) {
+        episode.progress = point.progress;
+        if (Math.abs(point.error) <= episode.peak.distance) return;
+      } else {
+        this.peakEpisode = {side, progress: point.progress, peak: null};
+      }
+      const peak = {lat: sample.lat, lon: sample.lon, progress: point.progress, distance: Math.abs(point.error)};
+      const previousPeak = this.peakEpisode.peak;
+      this.peakEpisode.peak = peak;
+      this.peaks = [...this.peaks.filter(item => item !== previousPeak), peak]
+        .sort((a, b) => b.distance - a.distance);
     }
   }
 
