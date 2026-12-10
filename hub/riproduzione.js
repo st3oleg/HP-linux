@@ -17,6 +17,7 @@
   const perimeterUrl = '/api/v1/map/perimeters';
   const presetsUrl = '/api/v1/map/replay-presets';
   const parameterLabels = {
+    lookahead_m: 'Look-ahead (m)',
     steering_gain: 'Guadagno sterzo (×)',
     track_error_m: 'Scostamento su traccia (m)', approach_error_m: 'Scostamento sul raccordo (m)',
     speed_scale: 'Velocità registrata (%)', max_speed_mps: 'Limite velocità comandata (m/s)',
@@ -216,6 +217,9 @@
 
   function setupParameters(capability, connected = false) {
     const roverFields = {...capability?.fields, ...capability?.additional_fields};
+    const lookahead = roverFields.lookahead_m;
+    const fixedLookahead = Number.isFinite(capability?.fixed_lookahead_m) && !(lookahead?.min < lookahead?.max);
+    if (fixedLookahead) delete roverFields.lookahead_m;
     parameterCapability = capability && {
       ...capability,
       fields: Object.fromEntries(Object.entries(roverFields).filter(([key]) => Object.hasOwn(parameterLabels, key))),
@@ -223,7 +227,8 @@
     activeParameters = null;
     $('replay-parameters').hidden = false;
     const {fields = {}, limits} = parameterCapability ?? {};
-    show('replay-fixed-lookahead', Number.isFinite(capability?.fixed_lookahead_m)
+    $('replay-fixed-lookahead').closest('tr').hidden = Boolean(fields.lookahead_m);
+    show('replay-fixed-lookahead', fixedLookahead
       ? `${meters(capability.fixed_lookahead_m)} fisso` : connected ? 'Aggiorna il Rover' : '—');
     const table = $('replay-parameter-values');
     table.replaceChildren();

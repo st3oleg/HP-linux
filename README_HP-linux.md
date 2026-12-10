@@ -98,7 +98,7 @@ All’apertura di **Riproduzione**, la pagina collega il Rover e cerca un ingres
 
 In caso di arresto, leggi **Motivo blocco** e risolvi il controllo segnalato. **Riprendi traccia** verifica la posa e il raccordo dall'ultimo avanzamento confermato. Se il collegamento è caduto, premi **Collega Rover** nella stessa pagina per recuperare il punto di ripresa e poi **Riprendi traccia**. [Tabella dei blocchi del Rover](https://github.com/st3oleg/boyz-terminator/blob/main/docs/riproduzione-traccia.md#controlli-di-arresto-dalla-pagina-hp)
 
-La riproduzione usa un look-ahead fisso di **1 m** sulla traccia e sul raccordo. Con la bussola, il Rover si ferma all’ingresso, verifica la posa e, se serve, ruota sul posto verso la direzione del ramo scelto prima di ripartire.
+La prima riga dei **Parametri di prova** regola il look-ahead sulla traccia da **0,50 a 3,00 m**, con **1,00 m** come valore predefinito. Il raccordo usa **1,00 m**. Con la bussola, il Rover si ferma all’ingresso, verifica la posa e, se serve, ruota sul posto verso la direzione del ramo scelto prima di ripartire.
 
 Le tracce in cui partenza e arrivo coincidono vengono ripetute fino a **STOP**, pausa o arresto di sicurezza. La plancia segnala l’anello in ripetizione continua e mostra i metri alla fine del giro corrente.
 
