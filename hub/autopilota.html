@@ -291,14 +291,14 @@
                 <button data-motor-step="1" type="button" class="dpad-btn py-1 text-[10px] text-sky-300">1: SX</button>
                 <button data-motor-step="w" type="button" class="dpad-btn py-2 text-xs">▲ W</button>
                 <button data-motor-step="2" type="button" class="dpad-btn py-1 text-[10px] text-sky-300">2: DX</button>
-                <button data-motor-step="a" type="button" class="dpad-btn py-2 text-xs">◄ A</button>
+                <button data-motor-step="q" type="button" class="dpad-btn py-2 text-xs">◄ Q</button>
                 <button onclick="triggerStop()" class="dpad-btn py-2 text-xs bg-red-600 hover:bg-red-500 border-red-400 text-white font-black shadow-lg">STOP</button>
-                <button data-motor-step="d" type="button" class="dpad-btn py-2 text-xs">► D</button>
-                <div></div>
+                <button data-motor-step="e" type="button" class="dpad-btn py-2 text-xs">► E</button>
+                <button data-motor-turn="-1" type="button" class="dpad-btn touch-none py-2 text-xs" aria-label="A: curva dolce a sinistra">◄ A</button>
                 <button data-motor-step="s" type="button" class="dpad-btn py-2 text-xs">▼ S</button>
-                <div></div>
+                <button data-motor-turn="1" type="button" class="dpad-btn touch-none py-2 text-xs" aria-label="D: curva dolce a destra">► D</button>
             </div>
-            <div class="text-[9px] text-slate-400 text-center">Un tocco cambia il gradino: <b>W/A/S/D</b> · <b>1/2</b> · <b>SPAZIO</b> ferma subito</div>
+            <div class="text-[9px] text-slate-400 text-center"><b>W/Q/S/E</b> e <b>1/2</b> a gradini · Tieni <b>A/D</b> per la curva dolce · <b>SPAZIO</b> ferma subito</div>
             <div class="border-t border-slate-800 pt-1 text-center font-mono">
                 <div class="flex justify-between text-[9px]">
                     <span class="text-slate-400">INPUT → ROVER (STIMA):</span>
@@ -726,6 +726,7 @@
             };
 
             ws.onclose = () => {
+                clearMotorTurn();
                 renderHeading(null);
                 roverMarker?.remove();
                 roverLastCoord = null;
@@ -746,7 +747,39 @@
 
         // --- COMANDI MOTORI ---
         const motorKeys = {w: 'w', arrowup: 'w', s: 's', arrowdown: 's',
-            a: 'a', arrowleft: 'a', d: 'd', arrowright: 'd', 1: '1', 2: '2'};
+            q: 'a', arrowleft: 'a', e: 'd', arrowright: 'd', 1: '1', 2: '2'};
+        const heldTurns = new Map();
+        let motorTurn = 0;
+
+        function canStartMotorCommand() {
+            return ws?.readyState === WebSocket.OPEN && !document.hidden && document.hasFocus();
+        }
+
+        function updateMotorTurn() {
+            const directions = new Set(heldTurns.values());
+            const direction = Number(directions.has(1)) - Number(directions.has(-1));
+            if (direction === motorTurn) return;
+            motorTurn = direction;
+            if (ws?.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({type: 'motor_turn', direction}));
+            }
+        }
+
+        function clearMotorTurn() {
+            heldTurns.clear();
+            updateMotorTurn();
+        }
+
+        window.addEventListener('blur', clearMotorTurn);
+        window.addEventListener('pagehide', clearMotorTurn);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) clearMotorTurn();
+        });
+        setInterval(() => {
+            if (motorTurn && canStartMotorCommand()) {
+                ws.send(JSON.stringify({type: 'motor_turn_keepalive', direction: motorTurn}));
+            }
+        }, 100);
 
         for (const button of document.querySelectorAll('[data-motor-step]')) {
             button.addEventListener('pointerdown', event => {
@@ -756,10 +789,25 @@
             });
         }
 
-        function sendMotorCmd(cmd) {
-            if (document.activeElement) document.activeElement.blur();
-            if (ws?.readyState === WebSocket.OPEN && !document.hidden && document.hasFocus()) {
-                sendTrackedCommand({ type: "motor_step", cmd: cmd, speed: activeSpeed }, cmd.toUpperCase());
+        for (const button of document.querySelectorAll('[data-motor-turn]')) {
+            button.addEventListener('pointerdown', event => {
+                if (!event.isPrimary || event.button !== 0 || !canStartMotorCommand()) return;
+                event.preventDefault();
+                button.setPointerCapture(event.pointerId);
+                heldTurns.set(event.pointerId, Number(button.dataset.motorTurn));
+                updateMotorTurn();
+            });
+            for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+                button.addEventListener(name, event => {
+                    if (heldTurns.delete(event.pointerId)) updateMotorTurn();
+                });
+            }
+        }
+
+        function sendMotorCmd(key) {
+            if (canStartMotorCommand()) {
+                if (document.activeElement) document.activeElement.blur();
+                sendTrackedCommand({type: 'motor_step', cmd: motorKeys[key], speed: activeSpeed}, key.toUpperCase());
             }
         }
 
@@ -784,6 +832,8 @@
         }
 
         function triggerStop() {
+            heldTurns.clear();
+            motorTurn = 0;
             if (document.activeElement) document.activeElement.blur();
             if (ws && ws.readyState === WebSocket.OPEN) {
                 sendTrackedCommand({ type: "stop" }, 'STOP');
@@ -824,14 +874,29 @@
                 if (!e.repeat) triggerStop();
                 return;
             }
-            const cmd = key === 'enter' ? active?.dataset.motorStep
-                : Object.hasOwn(motorKeys, key) ? motorKeys[key] : null;
-            if (!cmd || e.ctrlKey || e.altKey || e.metaKey) return;
+            if (e.ctrlKey || e.altKey || e.metaKey) return;
+            const direction = key === 'a' ? -1 : key === 'd' ? 1
+                : key === 'enter' ? Number(active?.dataset.motorTurn) : 0;
+            if (direction) {
+                e.preventDefault();
+                if (!e.repeat && canStartMotorCommand()) {
+                    heldTurns.set(e.code || key, direction);
+                    updateMotorTurn();
+                }
+                return;
+            }
+            const name = key === 'enter' ? active?.dataset.motorStep : key;
+            if (!Object.hasOwn(motorKeys, name)) return;
             e.preventDefault();
-            if (!e.repeat) sendMotorCmd(cmd);
+            if (!e.repeat) sendMotorCmd(name);
+        });
+
+        window.addEventListener('keyup', e => {
+            if (heldTurns.delete(e.code || e.key.toLowerCase())) updateMotorTurn();
         });
 
         function toggleDryRun() {
+            clearMotorTurn();
             isDryRun = !isDryRun;
             const btn = document.getElementById('btn-arm');
             const txt = document.getElementById('arm-btn-text');
