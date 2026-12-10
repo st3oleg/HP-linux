@@ -240,7 +240,8 @@
       heading.scope = 'row';
       const label = document.createElement('label');
       label.htmlFor = 'parameter-' + key;
-      label.textContent = title;
+      label.textContent = key === 'pivot_seconds' && capability?.pivot_progress_timeout
+        ? 'Rotazione senza progresso (s)' : title;
       heading.append(label);
       row.append(heading);
       const active = row.insertCell();
