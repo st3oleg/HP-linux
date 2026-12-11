@@ -72,6 +72,7 @@
   let reconnectSince = null;
   let reconnectAttemptAt = null;
   let reconnectRun = false;
+  let reconnectLinkConfirmed = false;
   let reasonClock = null;
   let liveReason = null;
   let warningReason = false;
@@ -539,12 +540,20 @@
       }
       if (Number.isFinite(timing?.elapsed_s)) {
         const elapsed = timing.elapsed_s + passed;
-        extra.push(`${format(elapsed)}${timing.limit_s ? ` / ${format(timing.limit_s)}` : ''} s`);
+        const label = Number.isFinite(timing.rtk_elapsed_s) ? 'presenza ' : '';
+        extra.push(`${label}${format(elapsed)}${timing.limit_s ? ` / ${format(timing.limit_s)}` : ''} s`);
+      }
+      if (Number.isFinite(timing?.rtk_elapsed_s)) {
+        extra.push(`GPS ${format(timing.rtk_elapsed_s + passed)} / ${format(timing.rtk_limit_s)} s`);
+      }
+      for (const timer of timing?.fault_timers ?? []) {
+        extra.push(`${timer.label} ${format(timer.elapsed_s + passed)} / ${format(timer.limit_s)} s`);
       }
       show('reason-clock', extra.length ? ` · ${extra.join(' · ')}` : '');
     };
     render();
-    if (level === 'alert' && (Number.isFinite(timing?.age_s) || Number.isFinite(timing?.elapsed_s))) {
+    if (level === 'alert' && (Number.isFinite(timing?.age_s) || Number.isFinite(timing?.elapsed_s)
+        || timing?.fault_timers?.length)) {
       reasonClock = setInterval(render, 250);
     }
   }
@@ -573,6 +582,11 @@
     return detail;
   }
   function meters(value) { return value == null ? '—' : `${Number(value).toFixed(2)} m`; }
+  function formatLateralError(value) {
+    if (value == null || !Number.isFinite(Number(value))) return '—';
+    const centimeters = Math.round(Number(value) * 100);
+    return `${meters(centimeters / 100)} - ${centimeters} cm`;
+  }
   function dateText(value) {
     const number = Number(value);
     if (!Number.isFinite(number) || number <= 0) return '—';
@@ -716,7 +730,7 @@
         if (!p) return;
         showReason(p.reason);
         show('heading', p.heading_source);
-        show('cross', meters(p.cross_track_error_m));
+        show('cross', formatLateralError(p.cross_track_error_m));
         show('clearance', meters(p.boundary_clearance_m));
         show('goal', meters(p.goal_distance_m));
         show('curvature', p.curvature_1pm == null ? '—' : `${p.curvature_1pm} 1/m`);
@@ -769,7 +783,7 @@
   function renderGuidance(preview) {
     if (!preview) return;
     show('heading', preview.heading_source);
-    show('cross', meters(preview.cross_track_error_m));
+    show('cross', formatLateralError(preview.cross_track_error_m));
     show('clearance', meters(preview.boundary_clearance_m));
     show('goal-label', preview.repeat_loop ? 'Distanza alla fine del giro'
       : preview.remaining_route_m == null ? 'Distanza dalla meta' : 'Traccia rimanente');
@@ -786,7 +800,7 @@
   function renderLiveGuidance(view = {}) {
     const remaining = view.remaining_route_m ?? (view.phase === 'traccia' ? view.remaining_m : null);
     show('heading', view.heading_source);
-    show('cross', meters(view.cross_track_error_m));
+    show('cross', formatLateralError(view.cross_track_error_m));
     show('clearance', meters(view.boundary_clearance_m));
     show('goal-label', remaining == null ? 'Distanza dalla meta'
       : view.repeat_loop ? 'Distanza alla fine del giro' : 'Traccia rimanente');
@@ -961,6 +975,7 @@
     reconnectSince = null;
     reconnectAttemptAt = null;
     reconnectRun = false;
+    reconnectLinkConfirmed = false;
   }
 
   function scheduleReconnect() {
@@ -983,7 +998,7 @@
   function connectControl() {
     return new Promise((resolve, reject) => {
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
-      const worker = new Worker('/replay-control-worker.js?v=3');
+      const worker = new Worker('/replay-control-worker.js?v=4');
       const socket = {
         url: url.href,
         readyState: WebSocket.CONNECTING,
@@ -1019,7 +1034,9 @@
           reject(new Error('Connessione al Rover sostituita.'));
           return;
         }
-        const recover = presenceRecovery && runStarted && runRequested && !warningReason;
+        const recover = presenceRecovery && runRequested && !warningReason
+          && (runStarted || reconnectLinkConfirmed);
+        if (recover && reconnectLinkConfirmed) cancelReconnect();
         if (recover && reconnectSince === null) {
           reconnectSince = performance.now();
           reconnectAttemptAt = reconnectSince;
@@ -1086,7 +1103,9 @@
           return;
         }
         if (data.state === 'drive_alert') {
-          if (controlState === 'running') showDriveAlert(data.detail, data.timing);
+          if (controlState === 'running' || reconnectRun && controlState === 'preparing') {
+            showDriveAlert(data.detail, data.timing);
+          }
           return;
         }
         if (data.state === 'guidance_view') {
@@ -1280,6 +1299,13 @@
           } else if (parametersToApply) {
             show('replay-parameters-status', 'Validazione interrotta. Premi Applica e valida per riprovare.');
           }
+        } else if (data.state === 'recovery_link' && reconnectRun) {
+          clearTimeout(reconnectExpiryTimer);
+          reconnectExpiryTimer = null;
+          reconnectLinkConfirmed = true;
+          show('replay-drive-status', data.detail);
+        } else if (data.state === 'ready' && data.recovery_wait && reconnectRun) {
+          show('replay-drive-status', data.detail);
         } else if (data.state === 'ready' && controlState === 'preparing') {
           recoveryAttempt = null;
           renderChecks(data.checks);

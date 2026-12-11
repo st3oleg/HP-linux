@@ -10,10 +10,14 @@ let recoveryInterval;
 let hubTimer;
 let hubAvailable = true;
 let hubProbeGeneration = 0;
+let hubProbeRunning = false;
+let reconnectWaiting = false;
 
 function stopHubProbe() {
   clearTimeout(hubTimer);
   hubAvailable = true;
+  hubProbeRunning = false;
+  reconnectWaiting = false;
   hubProbeGeneration++;
 }
 
@@ -60,10 +64,21 @@ function connect(url, protocol) {
         break;
       case 'ready':
         roverState = status.state;
+        if (status.recovery_wait) {
+          reconnectWaiting = true;
+          if (recoveryInterval > 0 && !hubProbeRunning) {
+            hubProbeRunning = true;
+            probeHub(++hubProbeGeneration);
+          }
+        }
         break;
       case 'running':
         roverState = status.state;
-        if (recoveryInterval > 0) probeHub(++hubProbeGeneration);
+        reconnectWaiting = false;
+        if (recoveryInterval > 0 && !hubProbeRunning) {
+          hubProbeRunning = true;
+          probeHub(++hubProbeGeneration);
+        }
         break;
       case 'blocked':
       case 'stopped':
@@ -91,8 +106,8 @@ function connect(url, protocol) {
         break;
       }
     }
-    if (recoveryInterval > 0 && runRequested && roverState === 'running'
-        && ['running', 'presence', 'drive_alert'].includes(status.state)) {
+    if (recoveryInterval > 0 && runRequested && (roverState === 'running' || reconnectWaiting)
+        && ['ready', 'running', 'presence', 'drive_alert'].includes(status.state)) {
       clearTimeout(linkTimer);
       linkTimer = setTimeout(() => {
         runRequested = false;
