@@ -3,12 +3,16 @@ import hmac
 import json
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from flask import Response, jsonify, redirect, request, send_file
 
 
 MAX_MISSION_BYTES = 5_000_000
+RECORDING_ARTIFACTS = {
+    "video": ("video.mkv", "video/x-matroska"),
+    "lidar": ("lidar.jsonl", "application/x-ndjson"),
+}
 
 
 def valid_filename(name):
@@ -322,6 +326,61 @@ def register_recordings(app, here, devices, connect):
                 "SELECT filename FROM deleted_recordings WHERE device_id = ?", (device_id,)
             )}
         return jsonify(missions=[name for name in catalog["missions"] if valid_filename(name) and name not in deleted])
+
+    @app.get("/api/v1/recordings/<device_id>/artifact/<kind>")
+    def download_artifact(device_id, kind):
+        filename = request.args.get("filename")
+        if device_id not in sources or kind not in RECORDING_ARTIFACTS or not valid_filename(filename):
+            return jsonify(error="artifact_unavailable"), 404
+        with closing(connect()) as db:
+            ensure_archive(db)
+            row = db.execute(
+                "SELECT mission FROM active_recordings WHERE device_id = ? AND filename = ?",
+                (device_id, filename),
+            ).fetchone()
+        capture = json.loads(row[0]).get("capture") if row else None
+        stream = capture.get(kind) if isinstance(capture, dict) else None
+        if not isinstance(stream, dict) or stream.get("saved") is not True:
+            return jsonify(error="artifact_unavailable"), 404
+
+        target = urlsplit(sources[device_id])
+        connection_class = HTTPSConnection if target.scheme == "https" else HTTPConnection
+        conn = connection_class(target.hostname, target.port, timeout=15)
+        upstream_headers = {"Authorization": "Bearer " + devices[device_id]["token"]}
+        for header in ("Range", "If-Range"):
+            if header in request.headers:
+                upstream_headers[header] = request.headers[header]
+        query = urlencode({"filename": filename})
+        try:
+            conn.request(request.method, f"/api/recordings/artifact/{kind}?{query}", headers=upstream_headers)
+            response = conn.getresponse()
+        except (OSError, HTTPException, ValueError):
+            conn.close()
+            return jsonify(error="rover_unavailable"), 502
+
+        if response.status == 416:
+            content_range = response.getheader("Content-Range")
+            conn.close()
+            return Response(status=416, headers={"Content-Range": content_range} if content_range else None)
+        if response.status not in (200, 206):
+            conn.close()
+            code = 404 if response.status == 404 else 502
+            return jsonify(error="artifact_unavailable"), code
+
+        suffix, content_type = RECORDING_ARTIFACTS[kind]
+        download = quote(f"{filename[:-5]}-{suffix}", safe="")
+        headers = {
+            "Content-Disposition": f"attachment; filename*=UTF-8''{download}",
+            "Cache-Control": "private, no-store",
+        }
+        for header in ("Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"):
+            value = response.getheader(header)
+            if value is not None:
+                headers[header] = value
+        result = Response(iter(lambda: response.read(64 * 1024), b""), status=response.status,
+                          mimetype=content_type, headers=headers)
+        result.call_on_close(conn.close)
+        return result
 
     @app.route("/api/v1/recordings/<device_id>/mission", methods=["GET", "POST", "PUT", "DELETE"])
     def recording(device_id):

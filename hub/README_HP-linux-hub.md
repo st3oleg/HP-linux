@@ -6,6 +6,10 @@ Per avvio del Rover e stato dei dispositivi apri [dashboard.html](dashboard.html
 
 [Indice della cartella superiore](../README_HP-linux.md).
 
+## Download di video e LiDAR
+
+In **Registrazioni**, **Sincronizza nuove missioni** importa il JSON delle sessioni dal Rover. Seleziona una missione registrata in `automatico.html` con il pulsante verde per scaricare gli allegati disponibili. Il download richiede che il Rover sia online e usa la connessione già configurata tra HP e Rover. I file video e LiDAR vengono trasferiti solo quando premi il rispettivo link.
+
 ## Inventario della cartella
 
 ### File

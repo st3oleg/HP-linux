@@ -715,6 +715,9 @@
                         );
                         resetSaveButton();
                     }
+                    else if (data.type === "record_start_error") {
+                        showRecordSaveNotice('error', 'Registrazione non avviata', data.message, '');
+                    }
                     else if (data.type === "record_save_error") {
                         canSaveRecord = true;
                         showRecordSaveNotice('error', 'Salvataggio non riuscito', data.message || 'Errore di scrittura sul Rover.', '');

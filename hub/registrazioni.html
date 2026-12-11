@@ -29,7 +29,12 @@
   <label for="archive">Missioni archiviate su HP</label>
   <select id="archive"><option value="">Seleziona una missione</option></select>
   <p id="details"></p>
-  <a id="download" hidden>Scarica JSON</a>
+  <div class="actions">
+    <a id="download" hidden>Scarica JSON</a>
+    <a id="download-video" target="_blank" rel="noopener" hidden>Scarica video (MKV)</a>
+    <a id="download-lidar" target="_blank" rel="noopener" hidden>Scarica LiDAR (JSONL)</a>
+  </div>
+  <p id="capture-details" hidden></p>
   <div id="map" aria-label="Traccia della missione"></div>
 </main>
 <script>
@@ -113,6 +118,9 @@
     trace?.clearLayers();
     $('details').textContent = '';
     $('download').hidden = true;
+    $('download-video').hidden = true;
+    $('download-lidar').hidden = true;
+    $('capture-details').hidden = true;
     const item = records[$('archive').value];
     if (!item) return;
     const url = missionUrl(item.device_id, item.filename);
@@ -131,6 +139,24 @@
       $('download').href = url;
       $('download').download = item.filename;
       $('download').hidden = false;
+      if (mission.capture) {
+        const sensorStatus = [];
+        for (const [kind, label] of [['video', 'Video'], ['lidar', 'LiDAR']]) {
+          const sensor = mission.capture[kind];
+          if (sensor?.saved && !item.device_id.startsWith('import-')) {
+            const link = $('download-' + kind);
+            link.href = api + '/' + encodeURIComponent(item.device_id) + '/artifact/' + kind + '?'
+              + new URLSearchParams({ filename: item.filename });
+            link.hidden = false;
+          }
+          if (sensor?.error) sensorStatus.push(label + ': ' + (sensor.saved ? 'parziale, ' : '') + sensor.error);
+        }
+        if (!$('download-video').hidden || !$('download-lidar').hidden) {
+          sensorStatus.push('Accendi il Rover per scaricare gli allegati conservati sul Raspberry.');
+        }
+        $('capture-details').textContent = sensorStatus.join(' · ');
+        $('capture-details').hidden = !sensorStatus.length;
+      }
     } catch (error) {
       if (session === preview) $('details').textContent = 'Missione non leggibile dall’archivio HP.';
     }
