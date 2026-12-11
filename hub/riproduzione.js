@@ -2249,7 +2249,7 @@
       }
       clearApproachPreview();
       showReason(null);
-      for (const id of ['active-mission', 'heading', 'cross', 'clearance', 'goal', 'curvature', 'target']) show(id, null);
+      for (const id of ['active-mission', 'cross', 'clearance', 'goal', 'curvature', 'target']) show(id, null);
       if (canControl) {
         show('active-mission', item.filename);
         if (controlSocket?.readyState !== WebSocket.OPEN) {
