@@ -816,8 +816,24 @@
     }
   }
 
+  function confirmReplayExit(event) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+
+  function updateReplayExitConfirmation() {
+    const recovering = reconnectRun && reconnectSince !== null
+      && (reconnectLinkConfirmed || performance.now() - reconnectSince < reconnectIntervalMs);
+    if (runRequested || runStarted || recovering) {
+      window.addEventListener('beforeunload', confirmReplayExit);
+    } else {
+      window.removeEventListener('beforeunload', confirmReplayExit);
+    }
+  }
+
   function setControlState(state, detail) {
     controlState = state;
+    updateReplayExitConfirmation();
     $('replay-start').disabled = state !== 'ready' || runRequested;
     $('replay-stop').disabled = !['preparing', 'ready', 'running', 'stopping', 'reconnecting'].includes(state);
     show('replay-drive-status', detail);
@@ -1042,6 +1058,7 @@
           reconnectAttemptAt = reconnectSince;
           reconnectRun = true;
           reconnectExpiryTimer = setTimeout(() => {
+            updateReplayExitConfirmation();
             if (reconnectSince !== null) showReason('Collegamento interrotto · recupero automatico scaduto', 'warning');
           }, reconnectIntervalMs);
         }
