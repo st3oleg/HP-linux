@@ -8,7 +8,9 @@ Per avvio del Rover e stato dei dispositivi apri [dashboard.html](dashboard.html
 
 ## Download di video e LiDAR
 
-In **Registrazioni**, **Sincronizza nuove missioni** importa il JSON delle sessioni dal Rover. Seleziona una missione registrata in `automatico.html` con il pulsante verde per scaricare gli allegati disponibili. Il download richiede che il Rover sia online e usa la connessione già configurata tra HP e Rover. I file video e LiDAR vengono trasferiti solo quando premi il rispettivo link.
+Nella plancia HP `autopilota.html`, premi **REC FILARE + VIDEO + LiDAR** e poi **Salva sessione**. Serve il software Rover aggiornato per registrare i tre flussi sul Raspberry.
+
+In **Registrazioni**, **Sincronizza nuove missioni** importa il JSON delle sessioni dal Rover. Seleziona la missione per scaricare gli allegati disponibili. Il download richiede che il Rover sia online e usa la connessione già configurata tra HP e Rover. I file video e LiDAR vengono trasferiti solo quando premi il rispettivo link.
 
 ## Inventario della cartella
 

@@ -205,14 +205,18 @@
 
         <input id="rec-mission-name" type="text" value="Filare_1" class="bg-slate-900 border border-slate-700 px-2 py-1 rounded text-white text-xs w-full focus:outline-none focus:border-sky-500" onclick="event.stopPropagation()">
        
-        <div class="grid grid-cols-2 gap-1.5">
+        <div class="grid grid-cols-3 gap-1.5">
             <button id="btn-rec" onclick="toggleRecord()" class="py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded font-bold transition flex items-center justify-center gap-1 active:scale-95">
                 <span>●</span> <span id="rec-btn-text">REC FILARE</span>
+            </button>
+            <button id="btn-rec-capture" onclick="toggleRecord(true)" disabled class="py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded font-bold disabled:opacity-60">
+                ● REC FILARE + VIDEO + LiDAR
             </button>
             <button id="btn-save-recording" onclick="stopRecord()" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded font-bold transition active:scale-95">
                 ■ SALVA TRACCIA
             </button>
         </div>
+        <p id="rec-capture-status" hidden role="status" class="text-[9px] text-slate-300"></p>
         <div class="text-[9px] text-slate-400 flex justify-between">
             <span>Punti salvati: <b id="rec-pts-count" class="text-white">0</b></span>
             <span>Fix: <b id="rec-fix-stat" class="text-slate-300">NO FIX</b></span>
@@ -393,6 +397,10 @@
         let isDryRun = false;
         let isRecording = false;
         let canSaveRecord = false;
+        let isSavingRecord = false;
+        let captureStatus = null;
+        let captureAvailable = false;
+        let recorderSeen = false;
         let activeSpeed = 20;
         let commandSequence = 0;
         let latestCommandId = null;
@@ -694,6 +702,10 @@
                             document.getElementById('rec-pts-count').innerText = data.recorder.points_count;
                             isRecording = Boolean(data.recorder.is_recording);
                             canSaveRecord = Boolean(data.recorder.can_save);
+                            isSavingRecord = Boolean(data.recorder.is_saving);
+                            recorderSeen = true;
+                            captureAvailable = Object.hasOwn(data.recorder, "capture");
+                            captureStatus = data.recorder.capture;
                             updateRecordingButtons();
                         }
                     }
@@ -701,10 +713,20 @@
                         document.getElementById('rec-pts-count').innerText = data.points_count;
                         isRecording = false;
                         canSaveRecord = false;
+                        captureStatus = null;
                         if (data.centerline && data.centerline.length >= 2) renderCenterline(data.centerline);
                         const hasUsableTrace = Number(data.points_count) >= 2;
                         const fallback = data.storage === 'rover';
-                        showRecordSaveNotice(
+                        if (data.capture) {
+                            const { video, lidar } = data.capture;
+                            const describe = (label, sensor) => sensor.error
+                                ? `${label}: ${sensor.saved ? 'parziale, ' : ''}${sensor.error}`
+                                : `${label} salvato`;
+                            showRecordSaveNotice(video.error || lidar.error || !hasUsableTrace ? 'warning' : 'success',
+                                'Sessione salvata sul Raspberry',
+                                `${data.points_count} punti · ${describe('Video', video)} · ${describe('LiDAR', lidar)}. Sincronizza da Registrazioni sull’HP.`,
+                                data.file_path || '');
+                        } else showRecordSaveNotice(
                             fallback || !hasUsableTrace ? 'warning' : 'success',
                             fallback ? 'HP non confermato: missione salvata sul Raspberry'
                                 : hasUsableTrace ? (data.storage === 'hp' ? 'Missione salvata su HP' : 'Traccia salvata')
@@ -842,15 +864,6 @@
                 sendTrackedCommand({ type: "stop" }, 'STOP');
             }
 
-            if (isRecording) {
-                isRecording = false;
-                const btn = document.getElementById('btn-rec');
-                if (btn) {
-                    btn.className = "py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded font-bold transition flex items-center justify-center gap-1 active:scale-95";
-                    document.getElementById('rec-btn-text').innerText = "REC FILARE";
-                }
-            }
-
             document.getElementById('pwr-sx-text').innerText = "+0%";
             document.getElementById('pwr-dx-text').innerText = "+0%";
             document.getElementById('bar-sx-fwd').style.width = '0%';
@@ -941,39 +954,49 @@
         }
 
         function resetSaveButton() {
-            const button = document.getElementById('btn-save-recording');
-            button.innerText = '■ SALVA TRACCIA';
-            button.classList.remove('opacity-50', 'cursor-wait');
+            isSavingRecord = false;
             updateRecordingButtons();
         }
 
         function updateRecordingButtons() {
             const recordButton = document.getElementById('btn-rec');
+            const captureButton = document.getElementById('btn-rec-capture');
             const saveButton = document.getElementById('btn-save-recording');
-            if (isRecording) {
+            const status = document.getElementById('rec-capture-status');
+            const recordingCapture = isRecording && captureStatus;
+            recordButton.disabled = isRecording || canSaveRecord || isSavingRecord;
+            captureButton.disabled = !captureAvailable || recordButton.disabled;
+            captureButton.classList.toggle('animate-pulse', Boolean(recordingCapture));
+            captureButton.textContent = recordingCapture ? '● VIDEO + LiDAR IN CORSO' : '● REC FILARE + VIDEO + LiDAR';
+            const needsUpdate = recorderSeen && !captureAvailable;
+            status.hidden = !captureStatus && !needsUpdate;
+            if (needsUpdate) status.textContent = "Aggiorna il Raspberry per abilitare video e LiDAR.";
+            if (captureStatus) {
+                const video = captureStatus.video_error || (captureStatus.video_frames ? 'attivo' : 'attendo fotogrammi');
+                const lidar = captureStatus.lidar_error || (captureStatus.lidar_packets ? 'attivo' : 'attendo scansioni');
+                const summary = `${CAMS[captureStatus.camera]?.nome || 'Video'}: ${video} · LiDAR: ${lidar}`;
+                if (status.textContent !== summary) status.textContent = summary;
+            }
+            if (isRecording && !recordingCapture) {
                 recordButton.className = "py-1.5 bg-rose-500 text-white rounded font-bold animate-pulse flex items-center justify-center gap-1";
                 document.getElementById('rec-btn-text').innerText = "REC ATTIVO...";
             } else {
                 recordButton.className = "py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded font-bold transition flex items-center justify-center gap-1 active:scale-95";
                 document.getElementById('rec-btn-text').innerText = "REC FILARE";
             }
-            saveButton.disabled = !isRecording && !canSaveRecord;
+            saveButton.innerText = isSavingRecord ? 'SALVATAGGIO…' : captureStatus ? '■ SALVA SESSIONE' : '■ SALVA TRACCIA';
+            saveButton.disabled = isSavingRecord || (!isRecording && !canSaveRecord);
             saveButton.classList.toggle('opacity-50', saveButton.disabled);
             saveButton.classList.toggle('cursor-wait', saveButton.disabled);
         }
 
-        function toggleRecord() {
+        function toggleRecord(withCapture = false) {
             if (!ws || ws.readyState !== WebSocket.OPEN) return;
-            const btn = document.getElementById('btn-rec');
             const name = document.getElementById('rec-mission-name').value.trim() || "Filare";
-            if (!isRecording) {
-                isRecording = true;
-                canSaveRecord = true;
-                btn.className = "py-1.5 bg-rose-500 text-white rounded font-bold animate-pulse flex items-center justify-center gap-1";
-                document.getElementById('rec-btn-text').innerText = "REC ATTIVO...";
-                updateRecordingButtons();
-                ws.send(JSON.stringify({ type: "start_record", mission_name: name }));
-            }
+            if (isRecording || canSaveRecord || isSavingRecord || (withCapture && !captureAvailable)) return;
+            const command = { type: "start_record", mission_name: name };
+            if (withCapture) command.record_camera = currentMainCam;
+            ws.send(JSON.stringify(command));
         }
 
         function stopRecord() {
@@ -981,16 +1004,9 @@
                 showRecordSaveNotice('error', 'Rover non connesso', 'Salvataggio non inviato.', '');
                 return;
             }
-            if (!isRecording && !canSaveRecord) return;
-            isRecording = false;
-            canSaveRecord = false;
-            const btn = document.getElementById('btn-rec');
-            btn.className = "py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded font-bold transition flex items-center justify-center gap-1 active:scale-95";
-            document.getElementById('rec-btn-text').innerText = "REC FILARE";
-            const saveButton = document.getElementById('btn-save-recording');
-            saveButton.disabled = true;
-            saveButton.innerText = 'SALVATAGGIO…';
-            saveButton.classList.add('opacity-50', 'cursor-wait');
+            if (isSavingRecord || (!isRecording && !canSaveRecord)) return;
+            isSavingRecord = true;
+            updateRecordingButtons();
             ws.send(JSON.stringify({ type: "stop_record" }));
         }
 
@@ -1119,6 +1135,7 @@
                 location.replace(new URL('/autopilota.html', config.hubWebOrigin).href);
                 return;
             }
+            updateRecordingButtons();
             configureMapLink();
             initTacticalMap();
             initCameraImagePreset();
