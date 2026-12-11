@@ -2,6 +2,7 @@
 
 const HUB_PROBE_INTERVAL_MS = 5000;
 const SOCKET_SILENCE_TIMEOUT_MS = 5000;
+const PING_INTERVAL_MS = 2000;
 
 let socket;
 let roverState;
@@ -44,12 +45,23 @@ async function probeHub(generation) {
 function connect(url, protocol) {
   socket = new WebSocket(url, protocol);
   let incompatible = false;
+  let pingTimer;
+  let pingId = 0;
+  let pingSentAt = null;
+  function sendPing() {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    if (pingSentAt !== null) self.postMessage({kind: 'ping', rttMs: null});
+    pingSentAt = performance.now();
+    socket.send(JSON.stringify({type: 'ping', ping_id: ++pingId}));
+    pingTimer = setTimeout(sendPing, PING_INTERVAL_MS);
+  }
   socket.onopen = () => {
     incompatible = socket.protocol !== protocol;
     if (incompatible) socket.close();
     else self.postMessage({kind: 'open'});
   };
   socket.onclose = () => {
+    clearTimeout(pingTimer);
     clearTimeout(linkTimer);
     stopHubProbe();
     runRequested = false;
@@ -64,7 +76,14 @@ function connect(url, protocol) {
     switch (status.state) {
       case 'capabilities':
         presenceRecovery = status.presence_recovery_s > 0;
+        if (status.ws_ping === true && !pingId) sendPing();
         break;
+      case 'pong':
+        if (status.ping_id === pingId && pingSentAt !== null && receivedAt - pingSentAt < PING_INTERVAL_MS) {
+          self.postMessage({kind: 'ping', rttMs: Math.round(receivedAt - pingSentAt)});
+          pingSentAt = null;
+        }
+        return;
       case 'ready':
         roverState = status.state;
         if (status.recovery_wait) {

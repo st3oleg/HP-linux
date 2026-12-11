@@ -734,7 +734,6 @@
         const p = data.replay.preview;
         if (!p) return;
         showReason(p.reason);
-        show('heading', p.heading_source);
         show('cross', formatLateralError(p.cross_track_error_m));
         show('clearance', meters(p.boundary_clearance_m));
         show('goal', meters(p.goal_distance_m));
@@ -787,7 +786,6 @@
 
   function renderGuidance(preview) {
     if (!preview) return;
-    show('heading', preview.heading_source);
     show('cross', formatLateralError(preview.cross_track_error_m));
     show('clearance', meters(preview.boundary_clearance_m));
     show('goal-label', preview.repeat_loop ? 'Distanza alla fine del giro'
@@ -804,7 +802,6 @@
 
   function renderLiveGuidance(view = {}) {
     const remaining = view.remaining_route_m ?? (view.phase === 'traccia' ? view.remaining_m : null);
-    show('heading', view.heading_source);
     show('cross', formatLateralError(view.cross_track_error_m));
     show('clearance', meters(view.boundary_clearance_m));
     show('goal-label', remaining == null ? 'Distanza dalla meta'
@@ -1019,7 +1016,7 @@
   function connectControl() {
     return new Promise((resolve, reject) => {
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
-      const worker = new Worker('/replay-control-worker.js?v=5');
+      const worker = new Worker('/replay-control-worker.js?v=6');
       const socket = {
         url: url.href,
         readyState: WebSocket.CONNECTING,
@@ -1039,6 +1036,7 @@
         sendControl('restore_resume', {key: previousResumeKey, reconnect: tryAutoRestore});
       }
       controlSocket = socket;
+      show('replay-ping', null);
       function reportVisibility() {
         worker.postMessage({kind: 'visibility', visibility: document.visibilityState});
       }
@@ -1055,6 +1053,7 @@
           reject(new Error('Connessione al Rover sostituita.'));
           return;
         }
+        show('replay-ping', null);
         const recover = presenceRecovery && runRequested && !warningReason
           && (runStarted || reconnectLinkConfirmed);
         if (recover && reconnectLinkConfirmed) cancelReconnect();
@@ -1378,6 +1377,7 @@
         if (controlSocket !== socket) return;
         if (data.kind === 'open') socket.readyState = WebSocket.OPEN;
         else if (data.kind === 'closed') closeControl(data.incompatible);
+        else if (data.kind === 'ping') show('replay-ping', data.rttMs === null ? null : `${data.rttMs} ms`);
         else if (data.kind === 'status') receiveControl(data.status);
       };
       worker.onerror = worker.onmessageerror = () => closeControl();
