@@ -66,7 +66,8 @@
   let controlSocket = null;
   let controlState = 'idle';
   const roverLinkDelayMs = 2000;
-  const reconnectIntervalMs = 5000;
+  const reconnectRetryMs = 5000;
+  let presenceRecoveryMs = 0;
   let reconnectTimer = null;
   let reconnectExpiryTimer = null;
   let reconnectSince = null;
@@ -827,7 +828,7 @@
 
   function updateReplayExitConfirmation() {
     const recovering = reconnectRun && reconnectSince !== null
-      && (reconnectLinkConfirmed || performance.now() - reconnectSince < reconnectIntervalMs);
+      && (reconnectLinkConfirmed || performance.now() - reconnectSince < presenceRecoveryMs);
     if (runRequested || runStarted || recovering) {
       window.addEventListener('beforeunload', confirmReplayExit);
     } else {
@@ -1000,7 +1001,7 @@
 
   function scheduleReconnect() {
     if (reconnectTimer !== null) return;
-    const delay = Math.max(0, reconnectIntervalMs - (performance.now() - reconnectAttemptAt));
+    const delay = Math.max(0, reconnectRetryMs - (performance.now() - reconnectAttemptAt));
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = null;
       if (reconnectSince === null || controlSocket) return;
@@ -1018,7 +1019,7 @@
   function connectControl() {
     return new Promise((resolve, reject) => {
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
-      const worker = new Worker('/replay-control-worker.js?v=4');
+      const worker = new Worker('/replay-control-worker.js?v=5');
       const socket = {
         url: url.href,
         readyState: WebSocket.CONNECTING,
@@ -1064,7 +1065,7 @@
           reconnectExpiryTimer = setTimeout(() => {
             updateReplayExitConfirmation();
             if (reconnectSince !== null) showReason('Collegamento interrotto · recupero automatico scaduto', 'warning');
-          }, reconnectIntervalMs);
+          }, presenceRecoveryMs);
         }
         pendingParameterApply = null;
         stepSocket?.close();
@@ -1140,7 +1141,8 @@
         if (data.state === 'capabilities') {
           capabilitiesReceived = true;
           clearTimeout(timeout);
-          presenceRecovery = data.presence_recovery_s > 0;
+          presenceRecovery = Number.isFinite(data.presence_recovery_s) && data.presence_recovery_s > 0;
+          presenceRecoveryMs = presenceRecovery ? data.presence_recovery_s * 1000 : 0;
           if (presenceRecovery) sendControl('enable_presence_recovery');
           manualSupported = data.manual === true;
           nearbyJoinSupported = data.nearby_join === true;
@@ -1158,7 +1160,7 @@
           show('manual-status', manualSupported ? 'Rover collegato.' : 'Aggiorna il Rover per i comandi manuali.');
           nextResumeKey = typeof data.resume_key === 'string' ? data.resume_key : null;
           tryAutoRestore = reconnectRun && presenceRecovery && reconnectSince !== null
-            && performance.now() - reconnectSince < reconnectIntervalMs;
+            && performance.now() - reconnectSince < presenceRecoveryMs;
           if (previousResumeKey && nextResumeKey) requestRestore();
           else {
             resumeKey = nextResumeKey;
@@ -1188,7 +1190,7 @@
           }
           if (tryAutoRestore && !data.resume_available) {
             if (restoreAttempts < 5 && reconnectSince !== null
-                && performance.now() - reconnectSince < reconnectIntervalMs) {
+                && performance.now() - reconnectSince < presenceRecoveryMs) {
               restoreTimer = setTimeout(requestRestore, 400);
               return;
             }

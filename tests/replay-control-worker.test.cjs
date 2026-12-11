@@ -38,7 +38,7 @@ function openWorker(hubStatuses) {
   });
   send({kind: 'connect', url: 'wss://rover.invalid/ws', protocol: 'test'});
   socket.onopen();
-  receive('capabilities', {presence_recovery_s: 5});
+  receive('capabilities', {presence_recovery_s: 15});
   receive('ready');
   send({kind: 'command', command: {type: 'start'}});
   receive('running');
@@ -53,6 +53,8 @@ test('a failed HP probe reports the loss and can recover over the same Rover soc
   const retry = [...worker.timers.values()].find(timer => timer.delay === 0);
   await retry.callback();
   assert.equal(worker.outgoing.at(-1).available, true);
+  assert.deepEqual([...worker.timers.values()].map(timer => timer.delay).filter(delay => delay > 0),
+    [5000, 5000]);
   worker.receive('presence', {challenge: 'fresh'});
   assert.equal(worker.outgoing.at(-1).challenge, 'fresh');
 });

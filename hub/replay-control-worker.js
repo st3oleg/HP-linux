@@ -1,12 +1,15 @@
 'use strict';
 
+const HUB_PROBE_INTERVAL_MS = 5000;
+const SOCKET_SILENCE_TIMEOUT_MS = 5000;
+
 let socket;
 let roverState;
 let runRequested = false;
 let visibility;
 let lastPresenceAt;
 let linkTimer;
-let recoveryInterval;
+let presenceRecovery = false;
 let hubTimer;
 let hubAvailable = true;
 let hubProbeGeneration = 0;
@@ -35,7 +38,7 @@ async function probeHub(generation) {
     hubAvailable = available;
     socket.send(JSON.stringify({type: 'hp_link', available}));
   }
-  hubTimer = setTimeout(() => probeHub(generation), firstFailure ? 0 : recoveryInterval);
+  hubTimer = setTimeout(() => probeHub(generation), firstFailure ? 0 : HUB_PROBE_INTERVAL_MS);
 }
 
 function connect(url, protocol) {
@@ -60,13 +63,13 @@ function connect(url, protocol) {
 
     switch (status.state) {
       case 'capabilities':
-        recoveryInterval = status.presence_recovery_s * 1000;
+        presenceRecovery = status.presence_recovery_s > 0;
         break;
       case 'ready':
         roverState = status.state;
         if (status.recovery_wait) {
           reconnectWaiting = true;
-          if (recoveryInterval > 0 && !hubProbeRunning) {
+          if (presenceRecovery && !hubProbeRunning) {
             hubProbeRunning = true;
             probeHub(++hubProbeGeneration);
           }
@@ -75,7 +78,7 @@ function connect(url, protocol) {
       case 'running':
         roverState = status.state;
         reconnectWaiting = false;
-        if (recoveryInterval > 0 && !hubProbeRunning) {
+        if (presenceRecovery && !hubProbeRunning) {
           hubProbeRunning = true;
           probeHub(++hubProbeGeneration);
         }
@@ -106,7 +109,7 @@ function connect(url, protocol) {
         break;
       }
     }
-    if (recoveryInterval > 0 && runRequested && (roverState === 'running' || reconnectWaiting)
+    if (presenceRecovery && runRequested && (roverState === 'running' || reconnectWaiting)
         && ['ready', 'running', 'presence', 'drive_alert'].includes(status.state)) {
       clearTimeout(linkTimer);
       linkTimer = setTimeout(() => {
@@ -114,7 +117,7 @@ function connect(url, protocol) {
         socket.onclose = null;
         socket.close();
         self.postMessage({kind: 'closed', incompatible: false});
-      }, recoveryInterval);
+      }, SOCKET_SILENCE_TIMEOUT_MS);
     }
     self.postMessage({kind: 'status', status});
   };
