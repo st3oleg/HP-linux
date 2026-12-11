@@ -874,7 +874,7 @@
   function connectControl() {
     return new Promise((resolve, reject) => {
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
-      const worker = new Worker('/replay-control-worker.js?v=1');
+      const worker = new Worker('/replay-control-worker.js?v=2');
       const socket = {
         url: url.href,
         readyState: WebSocket.CONNECTING,
@@ -891,10 +891,15 @@
         sendControl('restore_resume', {key: previousResumeKey});
       }
       controlSocket = socket;
+      function reportVisibility() {
+        worker.postMessage({kind: 'visibility', visibility: document.visibilityState});
+      }
+      document.addEventListener('visibilitychange', reportVisibility);
       const timeout = setTimeout(() => socket.close(), 4000);
       function closeControl(incompatible = false) {
         if (socket.readyState === WebSocket.CLOSED) return;
         socket.readyState = WebSocket.CLOSED;
+        document.removeEventListener('visibilitychange', reportVisibility);
         worker.terminate();
         if (controlSocket !== socket) {
           clearTimeout(timeout);
@@ -1070,7 +1075,12 @@
             guidanceView?.update(data.view, detail);
             if (data.view) renderLiveGuidance(data.view);
             markCheck('position-check', null, 'Da rivalidare prima di ripartire');
-            show('reason', paused ? 'Pausa operatore' : data.detail);
+            const presence = data.checks?.presence;
+            const age = presence?.actual;
+            const limit = presence?.max;
+            const timing = presence?.ok === false && Number.isFinite(age) && Number.isFinite(limit)
+              ? ` · ultima conferma ${age} ms, limite ${limit} ms` : '';
+            show('reason', paused ? 'Pausa operatore' : data.detail + timing);
             if (['Comando di presenza operatore scaduto', 'Collegamento di supervisione senza risposta',
                  'Connessione con l’operatore interrotta'].includes(data.detail)) {
               warnIfRoverSilent('Il Rover ha segnalato la perdita della supervisione. Verifica il collegamento e valida di nuovo a Rover fermo.');
@@ -1139,7 +1149,8 @@
         else if (data.kind === 'status') receiveControl(data.status);
       };
       worker.onerror = worker.onmessageerror = () => closeControl();
-      worker.postMessage({kind: 'connect', url: socket.url, protocol: replayProtocol});
+      worker.postMessage({kind: 'connect', url: socket.url, protocol: replayProtocol,
+        visibility: document.visibilityState});
     });
   }
 
