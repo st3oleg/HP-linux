@@ -46,6 +46,34 @@ test('counts distinct FIX and leaves gaps in coverage', () => {
   near(area.laps.get(0).area, 0.75);
 });
 
+test('a nearby join keeps four laps and appends the next lap after the Rover resets its progress', () => {
+  const area = new ReplayLapArea(square);
+  for (let progress = 0; progress <= 160; progress++) {
+    const station = progress % 40;
+    const [x, y] = station <= 10 ? [station, 0]
+      : station <= 20 ? [10, station - 10]
+      : station <= 30 ? [30 - station, 10] : [0, 40 - station];
+    area.add(sample(progress, x, y, progress));
+  }
+  const previous = structuredClone(area.laps);
+  assert.deepEqual([...previous.keys()], [0, 1, 2, 3]);
+
+  area.startSegment(true);
+  area.add({...sample(0, 2, 0.5, 2), fix_timestamp: 300});
+  area.add({...sample(1, 3, 0.5, 3), fix_timestamp: 301});
+  assert.deepEqual([...area.laps.keys()], [0, 1, 2, 3, 4]);
+  for (const [index, lap] of previous) assert.deepEqual(area.laps.get(index), lap);
+  near(area.laps.get(4).area, 0.5);
+  near(area.laps.get(4).covered, 1);
+  near(area.peaks[0].progress, area.length * 4 + 2);
+
+  area.startSegment(false);
+  area.add({...sample(0, 3, 0.5, 3), fix_timestamp: 302});
+  area.add({...sample(1, 4, 0.5, 4), fix_timestamp: 303});
+  near(area.laps.get(4).area, 1);
+  near(area.laps.get(4).covered, 2);
+});
+
 test('ranks deviation episodes using distinct FIX in the trace phase', () => {
   const area = new ReplayLapArea(square, false);
   area.add(sample(0, 2, 0.2, 2));

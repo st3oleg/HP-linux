@@ -301,20 +301,23 @@
   }
 
   function startTraceSegment(resumed) {
-    let recording = traceRecordings.at(-1);
-    const keepLayer = resumed && recording && recording === chosenRecordedTrace();
+    const rejoined = runSelection?.rejoin === true;
+    let recording = resumed || rejoined ? runSelection?.recording : null;
+    if (runSelection) runSelection.rejoin = false;
+    const keepLayer = recording && recording === chosenRecordedTrace();
     const chooser = $('replay-trace-choice');
-    if (!resumed || !recording) {
+    if (!recording) {
       recording = {filename: selection.filename, device: selection.device, segments: []};
       const points = selectedTrace?.mission.points;
       if (points?.length > 1) recording.lapArea = new globalThis.ReplayLapArea(points, repeatLoop);
       const index = traceRecordings.push(recording) - 1;
+      if (runSelection) runSelection.recording = recording;
       chooser.add(new Option(`Prova ${index + 1} · ${new Date().toLocaleTimeString('it-IT')}`, index));
       $('replay-trace-history').hidden = index === 0;
     }
-    chooser.value = String(traceRecordings.length - 1);
-    recording.lapArea?.breakSection();
-    activeTraceSegment = {startedAt: Date.now() / 1000, resumed, parameters: activeParameters,
+    chooser.value = String(traceRecordings.indexOf(recording));
+    recording.lapArea?.startSegment(rejoined);
+    activeTraceSegment = {startedAt: Date.now() / 1000, resumed, rejoined, parameters: activeParameters,
       samples: [], stop: null, lapArea: recording.lapArea};
     recording.segments.push(activeTraceSegment);
     if (keepLayer) recordedTraceSection = null;
@@ -496,7 +499,8 @@
     recording.segments.forEach((segment, index) => {
       const part = index + 1;
       append({event: 'start', segment: part, timestamp: segment.startedAt, mission: recording.filename,
-        device: recording.device, resumed: segment.resumed, parameters: segment.parameters});
+        device: recording.device, resumed: segment.resumed, ...(segment.rejoined ? {rejoined: true} : {}),
+        parameters: segment.parameters});
       for (const sample of segment.samples) append({event: 'sample', segment: part, ...sample});
       append({event: 'stop', segment: part, ...segment.stop});
     });
@@ -2265,7 +2269,9 @@
           return;
         }
         recoveryAttempt = nearby ? {action: 'join_nearby', parameters} : null;
-        candidateRunSelection = {trace: previousTrace, fence: fenceSignature};
+        const recording = nearby && runSelection?.trace === previousTrace && runSelection.fence === fenceSignature
+          ? runSelection.recording : null;
+        candidateRunSelection = {trace: previousTrace, fence: fenceSignature, rejoin: Boolean(recording), recording};
         markCheck('position-check', null, 'Verifica a bordo in corso');
         setControlState('preparing', nearby ? 'Ricerca di un ingresso vicino e verifica del raccordo…'
           : 'Verifica di posa, sensori, profilo e geofence a bordo…');

@@ -32,6 +32,9 @@
       this.peaks = [];
       this.latestPeakFix = -Infinity;
       this.end = 0;
+      this.latestProgress = 0;
+      this.progressOffset = 0;
+      this.rebasePending = false;
       const path = [[0, 0]];
       for (let i = 1; i < points.length; i++) {
         const next = localPoint(points[i], this.origin);
@@ -59,9 +62,15 @@
       this.peakEpisode = null;
     }
 
+    startSegment(rejoined) {
+      this.breakSection();
+      this.rebasePending ||= this.cyclic && rejoined;
+    }
+
     project(sample) {
       const [x, y] = localPoint(sample, this.origin);
-      const progressOnRoute = this.cyclic ? sample.progress_m : Math.min(sample.progress_m, this.length);
+      const progressOnRoute = this.cyclic ? sample.progress_m + this.progressOffset
+        : Math.min(sample.progress_m, this.length);
       const lower = Math.max(0, progressOnRoute - projectionWindowM);
       const upper = this.cyclic ? progressOnRoute + projectionWindowM
         : Math.min(this.length, progressOnRoute + projectionWindowM);
@@ -103,8 +112,17 @@
         return false;
       }
       this.lastFix = sample.fix_timestamp;
+      if (this.rebasePending) {
+        // A nearby join can restart the Rover's distance within the reference lap.
+        const currentLap = Math.floor((this.latestProgress + 1e-6) / this.length);
+        const reportedLap = Math.floor(sample.progress_m / this.length);
+        this.progressOffset = (currentLap - reportedLap) * this.length;
+        this.end = Math.max(this.end, currentLap * this.length);
+        this.rebasePending = false;
+      }
       const point = this.project(sample);
       if (!point) return false;
+      this.latestProgress = Math.max(this.latestProgress, point.progress);
       if (sample.fix_timestamp > this.latestPeakFix) {
         this.latestPeakFix = sample.fix_timestamp;
         this.updatePeak(sample, point);
