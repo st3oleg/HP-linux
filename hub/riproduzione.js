@@ -66,6 +66,16 @@
   let controlSocket = null;
   let controlState = 'idle';
   const roverLinkDelayMs = 2000;
+  const reconnectIntervalMs = 5000;
+  let reconnectTimer = null;
+  let reconnectExpiryTimer = null;
+  let reconnectSince = null;
+  let reconnectAttemptAt = null;
+  let reconnectRun = false;
+  let reasonClock = null;
+  let liveReason = null;
+  let warningReason = false;
+  let lastPresenceAnchor = null;
   let roverLinkTimer = null;
   let roverLinkWarned = false;
   let runRequested = false;
@@ -136,6 +146,7 @@
       ended_at: new Date().toISOString(), kind: 'error', stop: data.detail, interruptions: data.interruptions,
       required_action: requiredAction, attempted_action: attemptedAction,
       parameters: data.diagnostics?.parameters ?? parameters, failed_checks: failedChecks,
+      ...(data.timing ? {timing: data.timing} : {}),
       ...(data.presence ? {presence: data.presence} : {}),
     }];
     saveDiagnostics();
@@ -508,6 +519,59 @@
   function store(key, value) { try { localStorage.setItem(key, value); } catch { /* file:// may have opaque storage */ } }
 
   function show(id, value) { $(id).textContent = value == null ? '—' : String(value); }
+  function showReason(detail, level = '', timing = null) {
+    const reason = $('reason');
+    clearInterval(reasonClock);
+    reasonClock = null;
+    reason.dataset.level = level;
+    warningReason = level === 'warning';
+    const label = level === 'alert' ? 'Alert' : level === 'warning' ? 'WARNING' : '';
+    const message = detail ? [label, detail].filter(Boolean).join(' · ') : '—';
+    if ($('reason-message').textContent !== message) show('reason-message', message);
+    const started = performance.now();
+    const format = seconds => Number(seconds).toLocaleString('it-IT', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+    const render = () => {
+      const extra = [];
+      const passed = level === 'alert' ? (performance.now() - started) / 1000 : 0;
+      if (Number.isFinite(timing?.age_s) && timing.age_s >= 0) {
+        const label = timing.kind === 'rtk' ? 'ultimo FIX' : 'ultima conferma';
+        extra.push(`${label} ${format(timing.age_s + passed)} s fa`);
+      }
+      if (Number.isFinite(timing?.elapsed_s)) {
+        const elapsed = timing.elapsed_s + passed;
+        extra.push(`${format(elapsed)}${timing.limit_s ? ` / ${format(timing.limit_s)}` : ''} s`);
+      }
+      show('reason-clock', extra.length ? ` · ${extra.join(' · ')}` : '');
+    };
+    render();
+    if (level === 'alert' && (Number.isFinite(timing?.age_s) || Number.isFinite(timing?.elapsed_s))) {
+      reasonClock = setInterval(render, 250);
+    }
+  }
+
+  function showDriveAlert(detail, timing) {
+    if (timing?.kind === 'rtk' && timing.state === 'FLOAT') detail = 'FLOAT · ricerca FIX';
+    detail = reasonWithDistance(detail, timing?.checks);
+    if (['Ingresso allineato e verificato.', 'Raccordo automatico in avanti verificato.'].includes(detail)) {
+      liveReason = null;
+      if (!roverLinkWarned) showReason(detail);
+      return;
+    }
+    liveReason = detail ? {detail, timing} : null;
+    if (!roverLinkWarned || timing?.kind === 'presence') showReason(detail, detail ? 'alert' : '', timing);
+  }
+
+  function reasonWithDistance(detail, checks) {
+    const distance = checks?.track_error_m ?? checks?.approach_error_m ?? checks?.pivot_drift_m ?? checks?.fence;
+    if (distance?.unit === 'm' && Number.isFinite(distance.actual)) {
+      if (distance === checks.fence) detail = distance.actual < 0 ? 'Rover fuori geofence' : distance.detail;
+      const limit = distance.max ?? distance.min;
+      if (Number.isFinite(limit) && !detail.includes(meters(distance.actual))) {
+        detail += ` · ${meters(distance.actual)} / ${meters(limit)}`;
+      }
+    }
+    return detail;
+  }
   function meters(value) { return value == null ? '—' : `${Number(value).toFixed(2)} m`; }
   function dateText(value) {
     const number = Number(value);
@@ -532,7 +596,7 @@
   function refreshReady() {
     $('load').disabled = !(selectedTrace && fence && !validating && (shared || ws?.readyState === WebSocket.OPEN))
       || (drivePage && !selection?.hub_selection)
-      || (shared && (undoTrace.length > 0 || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState)));
+      || (shared && (undoTrace.length > 0 || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping', 'reconnecting'].includes(controlState)));
     $('save-pc-fence').disabled = !fence;
     $('save-rover-fence').disabled = !(fence && (shared || ws?.readyState === WebSocket.OPEN));
     const editable = shared && geoMap && editedPoints?.length >= 2 && !validating && !savingTrace
@@ -548,7 +612,7 @@
       || runSelection?.trace !== selectedTrace || runSelection?.fence !== fenceSignature;
     if (manualBusy || stepBusy || manualConnecting || deletingTrace) $('load').disabled = true;
     $('measure-heading').disabled = manualBusy || stepBusy || manualConnecting || deletingTrace
-      || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping'].includes(controlState);
+      || ['connecting', 'measuring', 'settling', 'preparing', 'running', 'stopping', 'reconnecting'].includes(controlState);
     const connected = controlSocket?.readyState === WebSocket.OPEN;
     $('replay-join').disabled = $('load').disabled || !canControl || !nearbyJoinSupported || !connected
       || (!stationaryCompass && !calibratedOnRover) || controlState !== 'idle';
@@ -562,7 +626,7 @@
     }
     if (drivePage) {
       $('replay-stop').disabled = !manualBusy && !stepBusy
-        && !['preparing', 'ready', 'running', 'stopping'].includes(controlState);
+        && !['preparing', 'ready', 'running', 'stopping', 'reconnecting'].includes(controlState);
       refreshParameterControls();
     }
     for (const list of historyLists) list.disabled = savingTrace || deletingTrace;
@@ -650,7 +714,7 @@
       } else if (data.type === 'telemetry' && data.replay && hasLoaded) {
         const p = data.replay.preview;
         if (!p) return;
-        show('reason', p.reason);
+        showReason(p.reason);
         show('heading', p.heading_source);
         show('cross', meters(p.cross_track_error_m));
         show('clearance', meters(p.boundary_clearance_m));
@@ -741,12 +805,13 @@
   function setControlState(state, detail) {
     controlState = state;
     $('replay-start').disabled = state !== 'ready' || runRequested;
-    $('replay-stop').disabled = !['preparing', 'ready', 'running', 'stopping'].includes(state);
+    $('replay-stop').disabled = !['preparing', 'ready', 'running', 'stopping', 'reconnecting'].includes(state);
     show('replay-drive-status', detail);
-    if (state !== 'running') $('replay-drive-alert').hidden = true;
     show('replay-actuation', state === 'running' ? 'Riproduzione in corso'
+      : state === 'reconnecting' ? 'Riconnessione · trazione in attesa'
       : state === 'stopping' ? 'Arresto richiesto' : 'Trazione automatica ferma');
-    if (['ready', 'running'].includes(state)) show('reason', null);
+    if (['ready', 'running'].includes(state) && !reconnectRun) showReason(null);
+    if (state === 'running') liveReason = null;
     refreshReady();
   }
 
@@ -758,7 +823,15 @@
 
   function stopReplay(detail = 'Arresto richiesto al Rover') {
     pendingParameterApply = null;
+    const reconnecting = reconnectSince !== null;
+    cancelReconnect();
     runRequested = false;
+    if (reconnecting && controlState === 'reconnecting') {
+      sendControl('stop');
+      setControlState('idle', detail);
+      showReason('Arresto operatore', 'warning');
+      return;
+    }
     if (!['preparing', 'ready', 'running'].includes(controlState)) return;
     setControlState('stopping', detail);
     sendControl('stop');
@@ -856,7 +929,12 @@
 
   function acknowledgeRoverTraffic() {
     cancelRoverLinkWarning();
+    const hadWarning = roverLinkWarned;
     roverLinkWarned = false;
+    if (hadWarning && controlState === 'running' && !warningReason) {
+      if (liveReason) showDriveAlert(liveReason.detail, liveReason.timing);
+      else showReason(null);
+    }
   }
 
   function warnIfRoverSilent(detail) {
@@ -865,16 +943,47 @@
       roverLinkTimer = null;
       roverLinkWarned = true;
       markCheck('check-link', false, 'Supervisione senza risposta');
+      if (controlState === 'running' && !warningReason && liveReason?.timing?.kind !== 'presence') {
+        showReason('Supervisione in attesa', 'alert', lastPresenceAnchor === null
+          ? {elapsed_s: roverLinkDelayMs / 1000} : {kind: 'presence', age_s: (performance.now() - lastPresenceAnchor) / 1000});
+      }
       show('rover-disconnect-detail', detail);
       const dialog = $('rover-disconnect-dialog');
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open && controlState !== 'running' && reconnectSince === null) dialog.showModal();
     }, roverLinkDelayMs);
+  }
+
+  function cancelReconnect() {
+    clearTimeout(reconnectTimer);
+    clearTimeout(reconnectExpiryTimer);
+    reconnectTimer = null;
+    reconnectExpiryTimer = null;
+    reconnectSince = null;
+    reconnectAttemptAt = null;
+    reconnectRun = false;
+  }
+
+  function scheduleReconnect() {
+    if (reconnectTimer !== null) return;
+    const delay = Math.max(0, reconnectIntervalMs - (performance.now() - reconnectAttemptAt));
+    reconnectTimer = setTimeout(async () => {
+      reconnectTimer = null;
+      if (reconnectSince === null || controlSocket) return;
+      reconnectAttemptAt = performance.now();
+      try {
+        await connectControl();
+      } catch {
+        if (reconnectSince !== null && !controlSocket) {
+          scheduleReconnect();
+        }
+      }
+    }, delay);
   }
 
   function connectControl() {
     return new Promise((resolve, reject) => {
       const url = new URL('/ws', config.roverHttpsOrigin.replace(/^https:/, 'wss:'));
-      const worker = new Worker('/replay-control-worker.js?v=2');
+      const worker = new Worker('/replay-control-worker.js?v=3');
       const socket = {
         url: url.href,
         readyState: WebSocket.CONNECTING,
@@ -882,13 +991,16 @@
         close: () => closeControl(),
       };
       let capabilitiesReceived = false;
+      let presenceRecovery = false;
+      let tryAutoRestore = false;
       const previousResumeKey = runSelection && resumeKey;
       let nextResumeKey = null;
       let restoreAttempts = 0;
+      lastPresenceAnchor = null;
       let restoreTimer = null;
       function requestRestore() {
         restoreAttempts++;
-        sendControl('restore_resume', {key: previousResumeKey});
+        sendControl('restore_resume', {key: previousResumeKey, reconnect: tryAutoRestore});
       }
       controlSocket = socket;
       function reportVisibility() {
@@ -906,6 +1018,15 @@
           clearTimeout(restoreTimer);
           reject(new Error('Connessione al Rover sostituita.'));
           return;
+        }
+        const recover = presenceRecovery && runStarted && runRequested && !warningReason;
+        if (recover && reconnectSince === null) {
+          reconnectSince = performance.now();
+          reconnectAttemptAt = reconnectSince;
+          reconnectRun = true;
+          reconnectExpiryTimer = setTimeout(() => {
+            if (reconnectSince !== null) showReason('Collegamento interrotto · recupero automatico scaduto', 'warning');
+          }, reconnectIntervalMs);
         }
         pendingParameterApply = null;
         stepSocket?.close();
@@ -938,6 +1059,20 @@
         markCheck('orientation-check', false, 'Misura da ripetere dopo la riconnessione');
         markCheck('position-check', null, 'Da rivalidare');
         show('replay-parameters-status', 'Ricollega il Rover per modificare i parametri.');
+        if (reconnectSince !== null && !incompatible) {
+          setControlState('reconnecting', 'Riconnessione al Rover…');
+          if (!warningReason) showReason('Collegamento interrotto · riconnessione al Rover', 'alert',
+            {elapsed_s: (performance.now() - reconnectSince) / 1000});
+          if (recover) {
+            connectControl().catch(scheduleReconnect);
+          } else {
+            scheduleReconnect();
+          }
+          reject(new Error('Collegamento Rover interrotto.'));
+          return;
+        }
+        if (incompatible) cancelReconnect();
+        if (!warningReason) showReason('Collegamento interrotto', 'warning');
         setControlState('idle', previousResumeKey || (runSelection && resumeKey)
           ? 'Collegamento interrotto. Premi Collega Rover per recuperare la ripresa.'
           : 'Collegamento interrotto. Ricollega il Rover e valida di nuovo.');
@@ -951,10 +1086,7 @@
           return;
         }
         if (data.state === 'drive_alert') {
-          if (controlState === 'running') {
-            show('replay-drive-alert', data.detail);
-            $('replay-drive-alert').hidden = !data.detail;
-          }
+          if (controlState === 'running') showDriveAlert(data.detail, data.timing);
           return;
         }
         if (data.state === 'guidance_view') {
@@ -968,6 +1100,8 @@
         if (data.state === 'capabilities') {
           capabilitiesReceived = true;
           clearTimeout(timeout);
+          presenceRecovery = data.presence_recovery_s > 0;
+          if (presenceRecovery) sendControl('enable_presence_recovery');
           manualSupported = data.manual === true;
           nearbyJoinSupported = data.nearby_join === true;
           stationaryCompass = data.stationary_compass === true;
@@ -983,17 +1117,58 @@
           $('replay-heading-calibration').hidden = stationaryCompass;
           show('manual-status', manualSupported ? 'Rover collegato.' : 'Aggiorna il Rover per i comandi manuali.');
           nextResumeKey = typeof data.resume_key === 'string' ? data.resume_key : null;
+          tryAutoRestore = reconnectRun && presenceRecovery && reconnectSince !== null
+            && performance.now() - reconnectSince < reconnectIntervalMs;
           if (previousResumeKey && nextResumeKey) requestRestore();
-          else resumeKey = nextResumeKey;
+          else {
+            resumeKey = nextResumeKey;
+            if (reconnectSince !== null) {
+              cancelReconnect();
+              setControlState('idle', 'Rover ricollegato. Valida la traccia.');
+            }
+          }
           refreshReady();
           resolve(true);
         } else if (data.state === 'resume_restored') {
+          if (data.resume_available && typeof data.resume_key === 'string') nextResumeKey = data.resume_key;
+          if (data.reconnect && data.resume_available && reconnectRun && reconnectSince !== null) {
+            resumeKey = nextResumeKey;
+            resumeAvailable = true;
+            recoveryAttempt = {action: 'resume', parameters: activeParameters};
+            runRequested = true;
+            sendControl('reconnect_resume', {record_trace: traceRecordingSupported});
+            setControlState('preparing', 'Ricollegato. Verifica della posa ferma…');
+            return;
+          }
+          if (data.reconnect && data.resume_available) {
+            resumeKey = nextResumeKey;
+            resumeAvailable = true;
+            refreshReady();
+            return;
+          }
+          if (tryAutoRestore && !data.resume_available) {
+            if (restoreAttempts < 5 && reconnectSince !== null
+                && performance.now() - reconnectSince < reconnectIntervalMs) {
+              restoreTimer = setTimeout(requestRestore, 400);
+              return;
+            }
+            tryAutoRestore = false;
+            restoreAttempts = 0;
+            requestRestore();
+            return;
+          }
           if (!data.resume_available && restoreAttempts < 5) {
             restoreTimer = setTimeout(requestRestore, 400);
             return;
           }
           resumeKey = nextResumeKey;
           resumeAvailable = data.resume_available === true;
+          if (reconnectSince !== null) {
+            cancelReconnect();
+            setControlState('idle', resumeAvailable ? 'Rover ricollegato. Riprendi la traccia.'
+              : 'Rover ricollegato. Valida la traccia.');
+            showReason('Connessione recuperata · ripresa automatica scaduta', 'warning');
+          }
           showInterruptions(data.interruptions);
           if (controlState === 'idle' && runSelection?.trace === selectedTrace
               && runSelection?.fence === fenceSignature) {
@@ -1012,6 +1187,9 @@
           show('manual-status', data.detail);
           refreshReady();
         } else if (data.state === 'presence') {
+          if (Number.isFinite(data.last_valid_age_s)) {
+            lastPresenceAnchor = performance.now() - data.last_valid_age_s * 1000;
+          }
           if (['ready', 'running'].includes(controlState)) {
             warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
           }
@@ -1043,6 +1221,9 @@
           }, 120000);
           setControlState('idle', 'Valida con la posizione attuale del Rover.');
         } else if (data.state === 'blocked' || data.state === 'stopped') {
+          const wasReconnecting = reconnectRun;
+          cancelReconnect();
+          liveReason = null;
           const parametersToApply = pendingParameterApply;
           const attempt = recoveryAttempt;
           recoveryAttempt = null;
@@ -1069,7 +1250,7 @@
           if (data.checks?.orientation?.ok === false) calibratedOnRover = false;
           if (controlState === 'preparing') {
             show('message', 'Validazione a bordo bloccata.');
-            show('reason', data.detail);
+            showReason(data.detail, wasReconnecting ? 'warning' : 'alert');
             if (parameterCapability) show('replay-parameters-status', data.detail);
           } else if (data.state === 'stopped') {
             guidanceView?.update(data.view, detail);
@@ -1080,7 +1261,8 @@
             const limit = presence?.max;
             const timing = presence?.ok === false && Number.isFinite(age) && Number.isFinite(limit)
               ? ` · ultima conferma ${age} ms, limite ${limit} ms` : '';
-            show('reason', paused ? 'Pausa operatore' : data.detail + timing);
+            showReason(paused ? 'Pausa operatore' : reasonWithDistance(data.detail, data.checks) + timing,
+              paused || data.detail === 'Meta raggiunta' ? '' : 'warning', data.timing);
             if (['Comando di presenza operatore scaduto', 'Collegamento di supervisione senza risposta',
                  'Connessione con l’operatore interrotta'].includes(data.detail)) {
               warnIfRoverSilent('Il Rover ha segnalato la perdita della supervisione. Verifica il collegamento e valida di nuovo a Rover fermo.');
@@ -1134,6 +1316,7 @@
             startTraceSegment(data.trace_resumed === true);
           }
           if (controlState === 'ready' && runRequested) {
+            cancelReconnect();
             runStarted = true;
             guidanceView?.reset();
             renderLiveGuidance();
@@ -1284,7 +1467,7 @@
       archivedMissions = archivedMissions.filter(entry => missionUrl(entry) !== key);
       renderHistoryList(false);
       show('message', 'Seleziona una traccia.');
-      show('reason', null);
+      showReason(null);
       show('history-status', `Traccia eliminata: ${item.filename}`);
     } catch (error) {
       show('history-status', 'Eliminazione non riuscita: ' + error.message);
@@ -1808,7 +1991,7 @@
       if (hasLoaded) send({type: 'replay_unload'});
       hasLoaded = false;
       show('active-mission', '—');
-      show('reason', 'Geofence cambiato: valida nuovamente la traccia.');
+      showReason('Geofence cambiato: valida nuovamente la traccia.', 'alert');
     }
     fence = nextFence;
     fenceSignature = nextSignature;
@@ -2016,7 +2199,8 @@
         return;
       }
       clearApproachPreview();
-      for (const id of ['active-mission', 'reason', 'heading', 'cross', 'clearance', 'goal', 'curvature', 'target']) show(id, null);
+      showReason(null);
+      for (const id of ['active-mission', 'heading', 'cross', 'clearance', 'goal', 'curvature', 'target']) show(id, null);
       if (canControl) {
         show('active-mission', item.filename);
         if (controlSocket?.readyState !== WebSocket.OPEN) {
@@ -2067,7 +2251,7 @@
           if (data.approach) {
             drawApproach(data.approach.segment, data.approach.reason);
           }
-          show('reason', preview.reason || '—');
+          showReason(preview.reason, preview.ready ? '' : 'alert');
           renderGuidance(preview);
         }
       } catch (error) {
@@ -2396,7 +2580,12 @@
         if (manualKey) stopManual();
       });
       window.addEventListener('blur', stopManual);
-      window.addEventListener('pagehide', () => { runRequested = false; stepSocket?.close(); controlSocket?.close(); });
+      window.addEventListener('pagehide', () => {
+        cancelReconnect();
+        runRequested = false;
+        stepSocket?.close();
+        controlSocket?.close();
+      });
       document.addEventListener('visibilitychange', () => { if (document.hidden) stopManual(); });
     } else {
       show('replay-drive-status', 'Controllo Rover via Tailscale indisponibile su questo indirizzo.');

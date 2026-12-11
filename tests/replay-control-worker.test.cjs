@@ -1,0 +1,67 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../hub/replay-control-worker.js'), 'utf8');
+
+function openWorker(hubStatuses) {
+  const outgoing = [];
+  const notifications = [];
+  const timers = new Map();
+  let socket;
+  let nextTimer = 0;
+  class WebSocket {
+    static OPEN = 1;
+    readyState = WebSocket.OPEN;
+    bufferedAmount = 0;
+    protocol = 'test';
+
+    constructor() { socket = this; }
+    send(message) { outgoing.push(JSON.parse(message)); }
+    close() { this.readyState = 3; }
+  }
+  const worker = {postMessage: message => notifications.push(message)};
+  vm.runInNewContext(source, {
+    WebSocket, self: worker, performance, AbortSignal,
+    fetch: async () => ({ok: hubStatuses.shift() ?? true}),
+    setTimeout(callback, delay) {
+      timers.set(++nextTimer, {callback, delay});
+      return nextTimer;
+    },
+    clearTimeout(id) { timers.delete(id); },
+  });
+  const send = data => worker.onmessage({data});
+  const receive = (state, extra) => socket.onmessage({
+    data: JSON.stringify({type: 'replay_control', state, ...extra}),
+  });
+  send({kind: 'connect', url: 'wss://rover.invalid/ws', protocol: 'test'});
+  socket.onopen();
+  receive('capabilities', {presence_recovery_s: 5});
+  receive('ready');
+  send({kind: 'command', command: {type: 'start'}});
+  receive('running');
+  return {outgoing, notifications, timers, send, receive};
+}
+
+test('a failed HP probe reports the loss and can recover over the same Rover socket', async () => {
+  const worker = openWorker([false, true]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(worker.outgoing.at(-1).type, 'hp_link');
+  assert.equal(worker.outgoing.at(-1).available, false);
+  const retry = [...worker.timers.values()].find(timer => timer.delay === 0);
+  await retry.callback();
+  assert.equal(worker.outgoing.at(-1).available, true);
+  worker.receive('presence', {challenge: 'fresh'});
+  assert.equal(worker.outgoing.at(-1).challenge, 'fresh');
+});
+
+test('stop cancels the silence timer and disables answers on the old connection', () => {
+  const worker = openWorker([true]);
+  worker.send({kind: 'command', command: {type: 'stop'}});
+  assert.equal(worker.timers.size, 0);
+  worker.receive('presence', {challenge: 'after-stop'});
+  assert.equal(worker.outgoing.at(-1).type, 'stop');
+  assert.equal(worker.notifications.some(message => message.kind === 'closed'), false);
+});

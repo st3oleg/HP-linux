@@ -41,6 +41,14 @@
     .manual-directions .manual-left{grid-column:1}
     .badge{display:inline-block;border-radius:6px;padding:4px 9px;background:#374151}
     .error{color:#fda4af}.ok{color:#86efac}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
+    #reason[data-level="alert"],#reason[data-level="warning"]{color:#fff}
+    #reason[data-level="alert"]{--reason-dot:#fb923c}
+    #reason[data-level="warning"]{--reason-dot:#f87171}
+    #reason[data-level="alert"]::before,#reason[data-level="alert"]::after,
+    #reason[data-level="warning"]::before,#reason[data-level="warning"]::after{
+      content:"";display:inline-block;width:.58em;height:.58em;border-radius:50%;
+      background:var(--reason-dot);margin-inline:.35em;vertical-align:.07em;
+    }
     dt{color:#a4b2c6}dd{margin:0;overflow-wrap:anywhere}
     .history-lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}.history-lists>div{min-width:0}.history-lists select{width:100%;min-height:190px}#trace-title:empty{display:none}
     #geo-map{grid-column:1/-1;min-width:0;border:1px solid #30435c;border-radius:8px;background:#0d192a;z-index:0}
@@ -253,7 +261,6 @@
       <p class="muted" id="replay-profile-limits" hidden></p>
       <button id="replay-parameters-apply" type="button" disabled>Applica e valida</button>
     </details>
-    <p id="replay-drive-alert" class="error" role="status" hidden></p>
     <p id="replay-interruptions" class="error" role="alert" hidden></p>
     <p id="replay-diagnostics-status" class="muted" role="status">Registrazione errori automatica attiva.</p>
     <button id="replay-diagnostics-download" type="button" class="secondary" disabled>Scarica registro errori</button>
@@ -280,7 +287,7 @@
     <p id="message" class="muted">In attesa.</p>
     <dl>
       <dt>Missione</dt><dd id="active-mission">—</dd>
-      <dt>Motivo blocco</dt><dd id="reason" aria-live="polite">—</dd>
+      <dt>Motivo blocco</dt><dd id="reason"><span id="reason-message" aria-live="polite">—</span><span id="reason-clock"></span></dd>
       <dt>Sorgente della prua</dt><dd id="heading">—</dd>
       <dt id="approach-label" hidden>Raccordo</dt><dd id="approach-status" hidden>—</dd>
       <dt>Errore laterale</dt><dd id="cross">—</dd>
@@ -358,6 +365,6 @@
   </dialog>
   <script src="guidance-view.js?v=3"></script>
   <script src="replay-lap-area.js?v=3"></script>
-  <script src="riproduzione.js?v=43"></script>
+  <script src="riproduzione.js?v=44"></script>
 </body>
 </html>

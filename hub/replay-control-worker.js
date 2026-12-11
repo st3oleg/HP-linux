@@ -5,6 +5,34 @@ let roverState;
 let runRequested = false;
 let visibility;
 let lastPresenceAt;
+let linkTimer;
+let recoveryInterval;
+let hubTimer;
+let hubAvailable = true;
+let hubProbeGeneration = 0;
+
+function stopHubProbe() {
+  clearTimeout(hubTimer);
+  hubAvailable = true;
+  hubProbeGeneration++;
+}
+
+async function probeHub(generation) {
+  let available = false;
+  try {
+    const response = await fetch('/healthz', {cache: 'no-store', signal: AbortSignal.timeout(1500)});
+    available = response.ok;
+  } catch {
+    // The Rover's own timer also covers a broken browser-to-Rover connection.
+  }
+  if (generation !== hubProbeGeneration || socket?.readyState !== WebSocket.OPEN || !runRequested) return;
+  const firstFailure = hubAvailable && !available;
+  if (hubAvailable !== available) {
+    hubAvailable = available;
+    socket.send(JSON.stringify({type: 'hp_link', available}));
+  }
+  hubTimer = setTimeout(() => probeHub(generation), firstFailure ? 0 : recoveryInterval);
+}
 
 function connect(url, protocol) {
   socket = new WebSocket(url, protocol);
@@ -15,6 +43,8 @@ function connect(url, protocol) {
     else self.postMessage({kind: 'open'});
   };
   socket.onclose = () => {
+    clearTimeout(linkTimer);
+    stopHubProbe();
     runRequested = false;
     self.postMessage({kind: 'closed', incompatible});
   };
@@ -25,12 +55,20 @@ function connect(url, protocol) {
     if (status.type !== 'replay_control') return;
 
     switch (status.state) {
+      case 'capabilities':
+        recoveryInterval = status.presence_recovery_s * 1000;
+        break;
       case 'ready':
+        roverState = status.state;
+        break;
       case 'running':
         roverState = status.state;
+        if (recoveryInterval > 0) probeHub(++hubProbeGeneration);
         break;
       case 'blocked':
       case 'stopped':
+        clearTimeout(linkTimer);
+        stopHubProbe();
         roverState = status.state;
         runRequested = false;
         break;
@@ -52,6 +90,16 @@ function connect(url, protocol) {
         }
         break;
       }
+    }
+    if (recoveryInterval > 0 && runRequested && roverState === 'running'
+        && ['running', 'presence', 'drive_alert'].includes(status.state)) {
+      clearTimeout(linkTimer);
+      linkTimer = setTimeout(() => {
+        runRequested = false;
+        socket.onclose = null;
+        socket.close();
+        self.postMessage({kind: 'closed', incompatible: false});
+      }, recoveryInterval);
     }
     self.postMessage({kind: 'status', status});
   };
@@ -75,9 +123,11 @@ self.onmessage = ({data}) => {
     if (roverState === 'ready') runRequested = true;
     return;
   }
-  if (['prepare', 'join_nearby', 'resume', 'stop'].includes(command.type)) {
+  if (['prepare', 'join_nearby', 'resume', 'reconnect_resume', 'stop'].includes(command.type)) {
+    clearTimeout(linkTimer);
+    stopHubProbe();
     roverState = null;
-    runRequested = command.type === 'resume';
+    runRequested = command.type === 'resume' || command.type === 'reconnect_resume';
   }
   socket.send(JSON.stringify(command));
 };
