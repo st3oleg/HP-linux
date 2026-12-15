@@ -6,6 +6,7 @@ const context = frameCanvas.getContext('2d');
 const resolution = $('resolution');
 const preset = $('preset');
 const fps = $('fps');
+const jpegProfile = $('jpeg-profile');
 const buttons = [...document.querySelectorAll('[data-drive]')];
 const held = new Map();
 const turns = {a: -1, d: 1};
@@ -16,6 +17,8 @@ const diagnosticLimit = 20_000;
 const probes = {video: {last: -Infinity}, control: {last: -Infinity}};
 let diagnosticNonce = 0;
 let diagnosticsSupported = false;
+let compactAvailable = false;
+let preferredJpegProfile = 'compact';
 let framePending = false;
 let frameTiming = null;
 let actualSize = null;
@@ -54,6 +57,7 @@ function logSettings(reason) {
   logDiagnostic('settings', {
     reason, requested_resolution: resolution.value || null, effective_resolution: actualSize,
     requested_fps: Number(fps.value), capture_limit_fps: captureFps, preset: selectedPreset,
+    jpeg_profile: jpegProfile.value,
     camera_values: cameraValues, tailscale_path: $('network-path').value,
   });
 }
@@ -133,6 +137,8 @@ function updateControls() {
     video?.readyState !== WebSocket.OPEN;
   preset.disabled = held.size > 0 || changingSize || changingPreset || preset.options.length < 2 || video?.readyState !== WebSocket.OPEN;
   fps.disabled = held.size > 0 || changingSize || changingPreset || !selectedSize || video?.readyState !== WebSocket.OPEN;
+  jpegProfile.disabled = held.size > 0 || changingSize || changingPreset || !compactAvailable ||
+    selectedSize !== '640x480' || video?.readyState !== WebSocket.OPEN;
   for (const button of buttons) button.disabled = !driveReady;
 }
 
@@ -164,7 +170,8 @@ function queueFrame(delay = 0) {
     frameRequested = performance.now();
     framePending = true;
     frameTiming = null;
-    video.send(diagnosticsSupported ? 'diagnostic_frame' : 'frame');
+    const compact = compactAvailable && selectedSize === '640x480' && jpegProfile.value === 'compact';
+    video.send(compact ? 'compact_frame' : diagnosticsSupported ? 'diagnostic_frame' : 'frame');
     requestTimeout = setTimeout(() => {
       logDiagnostic('frame_timeout', {elapsed_ms_since_request: milliseconds(performance.now() - frameRequested)});
       video.close();
@@ -192,7 +199,12 @@ async function receiveVideo(socket, data) {
     if (message.type === 'config') {
       clearTimeout(requestTimeout);
       if (message.diagnostics !== undefined) diagnosticsSupported = message.diagnostics === true;
+      if (message.jpeg_compact_available !== undefined) compactAvailable = message.jpeg_compact_available === true;
       selectedSize = message.resolution;
+      const compactEnabled = compactAvailable && selectedSize === '640x480';
+      $('jpeg-compact').disabled = !compactEnabled;
+      jpegProfile.value = compactEnabled ? preferredJpegProfile : 'original';
+      $('jpeg-status').textContent = compactAvailable ? '' : 'Per comprimere i JPEG serve python3-pil sul Rover.';
       captureFps = message.capture_fps ?? 4;
       $('capture-fps').textContent = `${captureFps} fps`;
       if (fps.value === '15' && captureFps !== 15) fps.value = '4';
@@ -290,6 +302,9 @@ async function receiveVideo(socket, data) {
       jpeg_bytes_per_second: throughput === null ? null : Math.round(throughput),
       camera_age_at_snapshot_ms: timing?.camera_age_at_snapshot_ms ?? null,
       rover_snapshot_ms: timing?.rover_snapshot_ms ?? null,
+      rover_compression_ms: timing?.rover_compression_ms ?? null,
+      jpeg_profile: timing?.jpeg_profile ?? 'original', original_jpeg_bytes: timing?.original_jpeg_bytes ?? null,
+      jpeg_quality: timing?.jpeg_quality ?? null,
       request_to_metadata_ms: timing ? milliseconds(timing.received_at - requested) : null,
       metadata_to_jpeg_ms: timing ? milliseconds(received - timing.received_at) : null,
       request_to_receive_ms: milliseconds(received - frameRequested), receive_to_draw_ms: milliseconds(now - received),
@@ -334,9 +349,11 @@ function connectVideo() {
   changingPreset = false;
   framePending = false;
   diagnosticsSupported = false;
+  compactAvailable = false;
   resetProbe('video');
   preset.replaceChildren();
   $('preset-status').textContent = '';
+  $('jpeg-status').textContent = '';
   $('preset-status').removeAttribute('data-warning');
   setVideoStatus('Collegamento alla Emeet 1…');
   const videoSocket = new WebSocket(url, 'terminator-video-test-v1');
@@ -437,6 +454,10 @@ function changeMode() {
 }
 resolution.onchange = changeMode;
 fps.onchange = changeMode;
+jpegProfile.onchange = () => {
+  preferredJpegProfile = jpegProfile.value;
+  logSettings('jpeg_profile_requested');
+};
 $('network-path').onchange = () => logSettings('tailscale_path');
 $('reset-diagnostics').onclick = () => {
   diagnosticStart = performance.now();

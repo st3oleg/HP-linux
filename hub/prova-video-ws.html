@@ -28,11 +28,13 @@
   <div class="video"><canvas id="video" width="640" height="480" aria-label="Video della Emeet 1"></canvas></div>
   <div class="settings">
     <label>Risoluzione <select id="resolution" disabled></select></label>
-    <label>FPS richiesti <select id="fps"><option value="2">2</option><option value="4">4</option><option value="15">15</option></select></label>
+    <label>FPS richiesti <select id="fps"><option value="2">2</option><option value="4" selected>4</option><option value="15">15</option></select></label>
     <label>Luce Emeet 1 <select id="preset" disabled><option>Sole forte</option></select></label>
+    <label>JPEG <select id="jpeg-profile" disabled><option value="original">Originale</option><option id="jpeg-compact" value="compact" selected>Compresso · circa 20–25 KB</option></select></label>
   </div>
   <p id="video-status" role="status">Video scollegato</p>
   <p id="preset-status" class="info" role="status"></p>
+  <p id="jpeg-status" class="info" role="status"></p>
   <dl aria-label="Misure video">
     <dt>Risoluzione effettiva</dt><dd id="size">—</dd>
     <dt>Limite di acquisizione</dt><dd id="capture-fps">—</dd>
