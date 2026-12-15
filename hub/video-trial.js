@@ -44,8 +44,9 @@ export function createDiagnosticHistory({transport, onReset, logSettings}) {
   return {log};
 }
 
-export function createDriveControls({origin, freshVideo, log, updateSettings = () => {}, allowProbe = () => true}) {
-  const protocol = 'terminator-video-drive-v1';
+export function createDriveControls({origin, freshVideo, log, stepDrive = false, onMotors = () => {},
+  updateSettings = () => {}, allowProbe = () => true}) {
+  const protocol = stepDrive ? 'terminator-webrtc-drive-v1' : 'terminator-video-drive-v1';
   const buttons = [...document.querySelectorAll('[data-drive]')];
   const held = new Map();
   const turns = new Set(['a', 'd']);
@@ -60,7 +61,10 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
   let probeNonce;
   let nextNonce = 0;
   let commandSequence = 0;
+  let stepActive = false;
+  let lastStepId;
 
+  const hasDriveIntent = () => stepActive || held.size > 0;
   const open = () => control?.readyState === WebSocket.OPEN;
   function send(message) {
     if (open()) control.send(JSON.stringify(message));
@@ -79,22 +83,24 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
     }
     $('stop').disabled = !open();
     for (const button of buttons) button.disabled = !enabled;
-    updateSettings(held.size > 0);
+    updateSettings(hasDriveIntent());
   }
 
   function stop(message, globalStop = false) {
-    if (globalStop || held.size) {
+    if (globalStop || hasDriveIntent()) {
       send({type: globalStop ? 'stop' : 'release'});
       log('drive_release', {reason: message});
     }
     held.clear();
+    stepActive = false;
+    lastStepId = undefined;
     turn = 0;
     update();
     $('drive-status').textContent = message;
   }
 
   function refresh() {
-    if (held.size && !ready()) stop('Radiocomando in attesa di video e controllo aggiornati');
+    if (hasDriveIntent() && !ready()) stop('Radiocomando in attesa di video e controllo aggiornati');
     else update();
   }
 
@@ -129,7 +135,10 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
     control = socket;
     timeout = setTimeout(() => socket.close(), 6000);
     socket.onopen = () => {
-      if (socket.protocol !== protocol) socket.close();
+      if (socket.protocol !== protocol) {
+        socket.close();
+        if (stepDrive) $('drive-status').textContent = 'Aggiorna il servizio Rover per i comandi a gradini.';
+      }
       else log('connection', {channel: 'control', state: 'open'});
     };
     socket.onmessage = ({data}) => {
@@ -141,7 +150,7 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
         retryMs = 500;
         refresh();
         presenceSeen = performance.now();
-        send({type: 'gcs_hold', challenge: message.challenge, held: ready() && held.size > 0});
+        send({type: 'gcs_hold', challenge: message.challenge, held: ready() && hasDriveIntent()});
         update();
       } else if (message.type === 'diagnostic_pong' && probeNonce !== undefined && message.nonce === probeNonce) {
         const now = performance.now();
@@ -151,6 +160,10 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
         log('ping', {channel: 'control', rtt_ms: rtt}, now);
       } else if (message.type === 'drive_blocked' || (message.type === 'command_ack' && message.accepted === false)) {
         stop(message.detail);
+      } else if (message.type === 'command_ack' && stepDrive && message.command_id === lastStepId) {
+        if (message.left_pct === 0 && message.right_pct === 0) stepActive = false;
+      } else if (message.type === 'telemetry' && message.motors) {
+        onMotors(message.motors);
       }
     };
     socket.onclose = ({code}) => {
@@ -159,6 +172,7 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
       presenceSeen = 0;
       clearTimeout(timeout);
       resetProbe();
+      onMotors(null);
       log('connection', {channel: 'control', state: 'closed', code});
       stop('Radiocomando scollegato · riconnessione automatica…');
       if (active) {
@@ -183,7 +197,12 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
     update();
     if (turns.has(key)) updateTurn();
     else {
-      send({type: 'motor_step', cmd: steps.get(key), command_id: String(++commandSequence)});
+      const commandId = String(++commandSequence);
+      if (stepDrive) {
+        stepActive = true;
+        lastStepId = commandId;
+      }
+      send({type: 'motor_step', cmd: steps.get(key), command_id: commandId});
       if (turn) send({type: 'motor_turn', direction: turn});
     }
   }
@@ -191,7 +210,7 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
   function release(input) {
     if (!held.delete(input)) return;
     updateTurn();
-    if (![...held.values()].some(key => steps.has(key))) send({type: 'release'});
+    if (!stepDrive && ![...held.values()].some(key => steps.has(key))) send({type: 'release'});
     update();
   }
 
@@ -202,7 +221,11 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
       button.setPointerCapture(event.pointerId);
       press(event.pointerId, button.dataset.drive);
     };
-    button.onpointerup = button.onpointercancel = button.onlostpointercapture = event => release(event.pointerId);
+    button.onpointerup = button.onlostpointercapture = event => release(event.pointerId);
+    button.onpointercancel = event => {
+      if (stepDrive && held.has(event.pointerId)) stop('Radiocomando fermato · pressione interrotta');
+      else release(event.pointerId);
+    };
   }
   $('stop').onclick = () => stop('STOP inviato al Rover', true);
   window.addEventListener('keydown', event => {
@@ -229,6 +252,7 @@ export function createDriveControls({origin, freshVideo, log, updateSettings = (
     stop('Radiocomando disabilitato');
     const socket = control;
     control = null;
+    onMotors(null);
     socket?.close();
   });
   window.addEventListener('pageshow', () => { active = true; connect(); });

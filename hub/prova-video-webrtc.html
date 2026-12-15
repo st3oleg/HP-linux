@@ -57,7 +57,14 @@
     <button id="stop" type="button" disabled>STOP</button>
   </div>
   <p id="drive-status" role="status">Attendo video e radiocomando</p>
-  <p class="info">Tieni premuto per muoverti. Premi Spazio o Esc per fermarti. In retro verifica lo spazio dietro il Rover.</p>
+  <dl aria-label="Comando motori">
+    <dt>Uscita SX</dt><dd id="motor-left">—</dd>
+    <dt>Uscita DX</dt><dd id="motor-right">—</dd>
+    <dt>Gradino SX</dt><dd id="target-left">—</dd>
+    <dt>Gradino DX</dt><dd id="target-right">—</dd>
+    <dt>Telemetria motori</dt><dd id="motor-status">In attesa</dd>
+  </dl>
+  <p class="info">W/S e Q/E cambiano il gradino a ogni pressione e lo mantengono al rilascio. A/D correggono mentre sono premuti. Premi STOP, Spazio o Esc per fermarti. In retro verifica lo spazio dietro il Rover.</p>
   <h2>Storico diagnostico</h2>
   <dl aria-label="Ping">
     <dt>Ping video (RTT WebRTC)</dt><dd id="video-rtt">—</dd>

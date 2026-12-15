@@ -14,13 +14,52 @@ let lastFrame = 0;
 let estimatedFrameAge = null;
 let frames = [];
 let previousStats;
+let motorState;
+let motorReceivedAt = 0;
+let motorSignature;
 
 const {log} = createDiagnosticHistory({transport: 'webrtc', logSettings, onReset: () => {
   drive.resetProbe();
   previousStats = undefined;
   frames = [];
+  motorSignature = undefined;
 }});
-const drive = createDriveControls({origin, freshVideo, log});
+const drive = createDriveControls({origin, freshVideo, log, stepDrive: true, onMotors: receiveMotors});
+
+function receiveMotors(motors) {
+  motorState = motors;
+  if (motors) {
+    motorReceivedAt = performance.now();
+    const sample = {
+      left_pct: motors.left_pct, right_pct: motors.right_pct,
+      driver_left_pct: motors.driver_left_pct, driver_right_pct: motors.driver_right_pct,
+      trim_pct: motors.trim_pct, dry_run: motors.dry_run, actuator_available: motors.actuator_available,
+    };
+    const signature = JSON.stringify(sample);
+    if (signature !== motorSignature) log('motor_output', sample);
+    motorSignature = signature;
+  } else {
+    motorSignature = undefined;
+  }
+  renderMotors(performance.now());
+}
+
+function renderMotors(now) {
+  const motors = now - motorReceivedAt < 1200 ? motorState : null;
+  const fields = {
+    'motor-left': motors?.driver_left_pct, 'motor-right': motors?.driver_right_pct,
+    'target-left': motors?.left_pct, 'target-right': motors?.right_pct,
+  };
+  for (const [id, value] of Object.entries(fields)) {
+    $(id).textContent = Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(1)} %` : '—';
+  }
+  let state = 'In attesa';
+  if (motorState && !motors) state = 'Dati in ritardo';
+  if (motors?.actuator_available) state = 'Comando PWM';
+  if (motors?.actuator_available === false) state = 'Driver non disponibile · uscita calcolata';
+  if (motors?.dry_run) state = 'Simulazione · uscita calcolata';
+  $('motor-status').textContent = state;
+}
 
 function logSettings(reason) {
   log('settings', {
@@ -335,6 +374,7 @@ let lastVideoReady = false;
 setInterval(() => {
   const now = performance.now();
   $('age').textContent = lastFrame ? `${Math.round(now - lastFrame)} ms fa` : '—';
+  renderMotors(now);
   if (media?.pc.connectionState === 'connected' && !player.paused && now - (lastFrame || media.connectedAt) > 5000) {
     reconnectMedia(media, 'Non arrivano più fotogrammi.');
   }
