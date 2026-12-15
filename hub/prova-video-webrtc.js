@@ -4,12 +4,16 @@ const $ = id => document.getElementById(id);
 const origin = window.TERMINATOR_CONFIG?.roverHttpsOrigin;
 const player = $('player');
 const freshnessMs = 1000;
+const retryMs = 2000;
 let originalMode;
 let activeMode;
 let cameraValues;
 let captureLimit;
 let media, retry;
-let watching = false;
+let watching = Boolean(origin);
+let pageActive = true;
+let busy = false;
+let configured = false;
 let lastFrame = 0;
 let estimatedFrameAge = null;
 let frames = [];
@@ -80,11 +84,12 @@ function status(message, warning = false) {
   $('status').toggleAttribute('data-warning', warning);
 }
 
-function setBusy(busy) {
-  $('start').disabled = busy || Boolean(activeMode);
-  $('close-video').disabled = busy || !originalMode;
-  $('resolution').disabled = busy || Boolean(activeMode);
-  $('fps').disabled = busy || Boolean(activeMode);
+function updateControls() {
+  $('start').hidden = watching || !origin;
+  $('start').disabled = busy;
+  $('close-video').disabled = busy || (!watching && !activeMode);
+  $('resolution').disabled = busy;
+  $('fps').disabled = busy;
 }
 
 function cameraMode(mode, {sunlight = false, expected} = {}) {
@@ -202,14 +207,18 @@ function closeMedia() {
   drive.refresh();
 }
 
+function scheduleRetry(reason) {
+  if (!watching || !pageActive) return;
+  status(`${reason} Nuovo tentativo automatico…`, true);
+  clearTimeout(retry);
+  retry = setTimeout(ensureVideo, retryMs);
+}
+
 function reconnectMedia(session, reason) {
   if (media !== session) return;
   log('webrtc_error', {detail: reason});
   closeMedia();
-  if (watching) {
-    status(`${reason} Riconnessione WebRTC…`, true);
-    retry = setTimeout(connectMedia, 1800);
-  }
+  scheduleRetry(reason);
 }
 
 function watchFrames(session) {
@@ -234,22 +243,17 @@ function watchFrames(session) {
 }
 
 async function connectMedia() {
-  if (!watching || media) return;
-  if (!player.requestVideoFrameCallback) {
-    status('Il browser non supporta la verifica dei fotogrammi. Apri la prova con Chrome o Edge aggiornato.', true);
-    return;
-  }
+  if (!watching || !pageActive || media) return;
   const endpoint = mediaUrl('/usb1/whep');
   const pc = new RTCPeerConnection();
   const session = {pc, abort: new AbortController()};
   const signal = session.abort.signal;
   media = session;
   session.timer = setTimeout(() => reconnectMedia(session, 'Il server non ha avviato il video.'), 22000);
-  pc.addTransceiver('video', {direction: 'recvonly'});
   pc.ontrack = ({streams, track}) => {
     if (media !== session) return;
     player.srcObject = streams[0] ?? new MediaStream([track]);
-    player.play().catch(() => {});
+    player.play().catch(() => reconnectMedia(session, 'Il browser non ha avviato la riproduzione.'));
     watchFrames(session);
   };
   pc.onconnectionstatechange = () => {
@@ -264,6 +268,7 @@ async function connectMedia() {
     }
   };
   try {
+    pc.addTransceiver('video', {direction: 'recvonly'});
     await pc.setLocalDescription(await pc.createOffer());
     // Il server del Rover offre un candidato privato Tailscale. L’offerta include i candidati locali.
     await waitForIce(pc, signal);
@@ -328,35 +333,71 @@ async function collectStats(session) {
   });
 }
 
-$('start').onclick = async () => {
-  const mode = {size: $('resolution').value, fps: Number($('fps').value)};
-  setBusy(true);
-  status('Configuro la Emeet 1…');
-  try {
-    const detail = await cameraMode(mode, {sunlight: true});
+async function ensureVideo() {
+  if (!watching || !pageActive || busy || media) return;
+  if (!player.requestVideoFrameCallback || typeof RTCPeerConnection !== 'function') {
+    status('Browser incompatibile con questa prova WebRTC. Usa Chrome o Edge aggiornato.', true);
+    return;
+  }
+  clearTimeout(retry);
+  if (configured) {
     $('player-link').href = mediaUrl('/usb1/').href;
     $('player-link').hidden = false;
     player.hidden = false;
+    status('Apro il video WebRTC…');
+    connectMedia().catch(error => scheduleRetry(error.message));
+    return;
+  }
+  const mode = {size: $('resolution').value, fps: Number($('fps').value)};
+  busy = true;
+  updateControls();
+  status('Configuro la Emeet 1…');
+  try {
+    const detail = await cameraMode(mode, {sunlight: true});
+    configured = true;
     $('camera-status').textContent = detail;
     logSettings('camera_config');
-    status('Apro il video WebRTC…');
-    watching = true;
-    connectMedia();
   } catch (error) {
-    if (!activeMode) originalMode = undefined;
-    status(error.message, true);
+    log('webrtc_error', {detail: error.message, stage: 'camera_config'});
+    scheduleRetry(error.message);
   } finally {
-    setBusy(false);
+    busy = false;
+    updateControls();
   }
+  if (configured) await ensureVideo();
+}
+
+$('start').onclick = () => {
+  watching = true;
+  updateControls();
+  ensureVideo();
 };
+
+for (const id of ['resolution', 'fps']) {
+  $(id).onchange = () => {
+    logSettings('camera_requested');
+    if (!watching) return;
+    configured = false;
+    closeMedia();
+    ensureVideo();
+  };
+}
 
 $('close-video').onclick = async () => {
   watching = false;
+  configured = false;
   drive.stop('Radiocomando disabilitato · player chiuso');
   closeMedia();
   player.hidden = true;
   $('player-link').hidden = true;
-  setBusy(true);
+  updateControls();
+  if (!activeMode) {
+    originalMode = undefined;
+    status('Video chiuso. I tentativi automatici sono sospesi.');
+    return;
+  }
+  busy = true;
+  updateControls();
   status('Ripristino la risoluzione e la frequenza iniziali…');
   try {
     await cameraMode(originalMode, {expected: activeMode});
@@ -366,7 +407,8 @@ $('close-video').onclick = async () => {
   } catch (error) {
     status(error.message, true);
   } finally {
-    setBusy(false);
+    busy = false;
+    updateControls();
   }
 };
 
@@ -375,7 +417,8 @@ setInterval(() => {
   const now = performance.now();
   $('age').textContent = lastFrame ? `${Math.round(now - lastFrame)} ms fa` : '—';
   renderMotors(now);
-  if (media?.pc.connectionState === 'connected' && !player.paused && now - (lastFrame || media.connectedAt) > 5000) {
+  if (media?.pc.connectionState === 'connected' && !document.hidden &&
+      now - Math.max(lastFrame, media.connectedAt, media.visibleAt ?? 0) > 5000) {
     reconnectMedia(media, 'Non arrivano più fotogrammi.');
   }
   const ready = freshVideo();
@@ -393,12 +436,26 @@ setInterval(async () => {
   finally { statsPending = false; }
 }, 1000);
 player.addEventListener('pause', () => drive.refresh());
-window.addEventListener('pagehide', closeMedia);
-window.addEventListener('pageshow', connectMedia);
+player.addEventListener('resize', () => {
+  if (player.videoWidth && player.videoHeight) {
+    player.style.setProperty('--video-ratio', player.videoWidth / player.videoHeight);
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (media && !document.hidden) media.visibleAt = performance.now();
+});
+window.addEventListener('pagehide', () => {
+  pageActive = false;
+  closeMedia();
+});
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  pageActive = true;
+  ensureVideo();
+});
 
 logSettings('page_open');
 drive.connect();
-if (!origin) {
-  $('start').disabled = true;
-  status('Indirizzo HTTPS del Rover non configurato sull’HP.', true);
-}
+updateControls();
+if (origin) ensureVideo();
+else status('Indirizzo HTTPS del Rover non configurato sull’HP.', true);

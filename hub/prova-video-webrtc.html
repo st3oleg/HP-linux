@@ -5,82 +5,98 @@
 <title>Prova video WebRTC · Emeet 1</title>
 <style>
   :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #10191f; color: #eef4f6; }
-  main { max-width: 62rem; margin: auto; padding: 1rem; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { display: grid; grid-template-columns: clamp(20rem, 27vw, 29rem) minmax(0, 1fr); height: 100vh; height: 100dvh; }
+  .sidebar { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem; background: #10191f; }
+  .stage { min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; background: #18262d; }
   a { color: #9bd5ff; }
-  h1 { margin: .4rem 0 1rem; }
-  .settings, .controls, dl { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1rem; }
+  h1 { margin: .4rem 0 .75rem; font-size: 1.35rem; }
+  h2 { font-size: 1.1rem; }
+  .settings { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .75rem; }
+  dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; }
   dt, .info { color: #bacbd4; }
-  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  dd { margin: 0; max-width: 12rem; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   button, select { font: inherit; border: 1px solid #4b6877; background: #233947; color: inherit; border-radius: .4rem; padding: .5rem .7rem; }
   button:disabled, select:disabled { opacity: .48; }
   button:focus-visible, select:focus-visible { outline: 2px solid #a5e0ff; }
-  video { display: block; width: 100%; max-height: 65vh; aspect-ratio: 16/9; object-fit: contain; border: 1px solid #3c5159; border-radius: .6rem; background: #070d10; }
-  .pad { display: grid; grid-template-columns: repeat(3, minmax(4rem, 1fr)); gap: .35rem; }
-  .pad button { touch-action: none; user-select: none; }
+  video { display: block; width: min(100cqw, calc(100cqh * var(--video-ratio, 4 / 3))); height: auto; aspect-ratio: auto 4 / 3; object-fit: contain; }
+  .controls { position: sticky; top: 0; display: grid; gap: .4rem; padding: .5rem 0; background: #10191f; }
+  .pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+  .pad button { padding-inline: .2rem; touch-action: none; user-select: none; }
   #stop { background: #a42626; font-weight: 800; }
   [hidden] { display: none !important; }
   [data-warning] { color: #ffce91; }
+  @media (max-width: 46rem) {
+    main { grid-template-columns: minmax(0, 1fr); grid-template-rows: min(45dvh, 75vw) minmax(0, 1fr); }
+    .stage { grid-row: 1; }
+    .sidebar { grid-row: 2; }
+  }
 </style>
 <main>
-  <a href="/">Hub dispositivi</a>
-  <h1>Prova video WebRTC · Emeet 1 anteriore</h1>
-  <div class="settings">
-    <label>Risoluzione <select id="resolution"><option value="640x480">640 × 480</option><option value="1920x1080">1920 × 1080</option></select></label>
-    <label>Acquisizione <select id="fps"><option value="15">15 fps</option><option value="30" selected>30 fps</option></select></label>
-    <button id="start" type="button">Avvia prova</button>
-    <button id="close-video" type="button" disabled>Chiudi e ripristina acquisizione</button>
-    <a id="player-link" hidden target="_blank" rel="noopener">Apri il player del Rover</a>
-  </div>
-  <p id="status" role="status">Avvia la prova a Rover fermo, dopo aver chiuso gli altri video.</p>
-  <p id="camera-status" class="info"></p>
-  <video id="player" autoplay playsinline muted controls hidden aria-label="Video WebRTC della Emeet 1"></video>
-  <dl aria-label="Misure video">
-    <dt>Risoluzione effettiva</dt><dd id="size">—</dd>
-    <dt>Limite di acquisizione</dt><dd id="capture-fps">—</dd>
-    <dt>FPS visualizzati</dt><dd id="actual-fps">—</dd>
-    <dt>H.264 per fotogramma (media)</dt><dd id="frame-size">—</dd>
-    <dt>Traffico H.264</dt><dd id="bandwidth">—</dd>
-    <dt>Pacchetti persi</dt><dd id="packets-lost">—</dd>
-    <dt>Cattura al disegno (stima)</dt><dd id="capture-delay">—</dd>
-    <dt>Ricezione al disegno</dt><dd id="receive-delay">—</dd>
-    <dt>Ultimo aggiornamento</dt><dd id="age">—</dd>
-  </dl>
-  <div class="controls">
-    <div class="pad" aria-label="Radiocomando">
-      <button data-drive="q" disabled>Q · Ruota SX</button>
-      <button data-drive="w" disabled>W · Avanti</button>
-      <button data-drive="e" disabled>E · Ruota DX</button>
-      <button data-drive="a" disabled>A · Curva SX</button>
-      <button data-drive="s" disabled>S · Retro</button>
-      <button data-drive="d" disabled>D · Curva DX</button>
+  <aside class="sidebar" aria-labelledby="page-title">
+    <a href="/">Hub dispositivi</a>
+    <h1 id="page-title">Prova video WebRTC · Emeet 1 anteriore</h1>
+    <div class="controls">
+      <div class="pad" aria-label="Radiocomando">
+        <button data-drive="q" disabled>Q · Ruota SX</button>
+        <button data-drive="w" disabled>W · Avanti</button>
+        <button data-drive="e" disabled>E · Ruota DX</button>
+        <button data-drive="a" disabled>A · Curva SX</button>
+        <button data-drive="s" disabled>S · Retro</button>
+        <button data-drive="d" disabled>D · Curva DX</button>
+      </div>
+      <button id="stop" type="button" disabled>STOP</button>
     </div>
-    <button id="stop" type="button" disabled>STOP</button>
-  </div>
-  <p id="drive-status" role="status">Attendo video e radiocomando</p>
-  <dl aria-label="Comando motori">
-    <dt>Uscita SX</dt><dd id="motor-left">—</dd>
-    <dt>Uscita DX</dt><dd id="motor-right">—</dd>
-    <dt>Gradino SX</dt><dd id="target-left">—</dd>
-    <dt>Gradino DX</dt><dd id="target-right">—</dd>
-    <dt>Telemetria motori</dt><dd id="motor-status">In attesa</dd>
-  </dl>
-  <p class="info">W/S e Q/E cambiano il gradino a ogni pressione e lo mantengono al rilascio. A/D correggono mentre sono premuti. Premi STOP, Spazio o Esc per fermarti. In retro verifica lo spazio dietro il Rover.</p>
-  <h2>Storico diagnostico</h2>
-  <dl aria-label="Ping">
-    <dt>Ping video (RTT WebRTC)</dt><dd id="video-rtt">—</dd>
-    <dt>Ping radiocomando</dt><dd id="control-rtt">—</dd>
-  </dl>
-  <div class="settings">
-    <label>Percorso Tailscale
-      <select id="network-path">
-        <option value="unknown">Non verificato</option><option value="direct">Diretto</option>
-        <option value="derp">Relay DERP</option><option value="peer-relay">Peer relay</option>
-      </select>
-    </label>
-    <button id="download-diagnostics" type="button">Scarica diagnostica JSON</button>
-    <button id="reset-diagnostics" type="button">Nuova misura</button>
-  </div>
-  <p class="info">La pagina registra le misure finché è aperta. Scarica il file prima di ricaricarla. «Nuova misura» azzera lo storico.</p>
+    <p id="drive-status" role="status">Attendo video e radiocomando</p>
+    <p id="status" role="status">Avvio automatico del video…</p>
+    <div class="settings">
+      <label>Risoluzione <select id="resolution"><option value="640x480">640 × 480</option><option value="1920x1080">1920 × 1080</option></select></label>
+      <label>Acquisizione <select id="fps"><option value="15">15 fps</option><option value="30" selected>30 fps</option></select></label>
+      <button id="start" type="button" hidden>Riprendi video</button>
+      <button id="close-video" type="button" disabled>Chiudi e ripristina acquisizione</button>
+      <a id="player-link" hidden target="_blank" rel="noopener">Apri il player del Rover</a>
+    </div>
+    <p id="camera-status" class="info"></p>
+    <dl aria-label="Misure video">
+      <dt>Risoluzione effettiva</dt><dd id="size">—</dd>
+      <dt>Limite di acquisizione</dt><dd id="capture-fps">—</dd>
+      <dt>FPS visualizzati</dt><dd id="actual-fps">—</dd>
+      <dt>H.264 per fotogramma (media)</dt><dd id="frame-size">—</dd>
+      <dt>Traffico H.264</dt><dd id="bandwidth">—</dd>
+      <dt>Pacchetti persi</dt><dd id="packets-lost">—</dd>
+      <dt>Cattura al disegno (stima)</dt><dd id="capture-delay">—</dd>
+      <dt>Ricezione al disegno</dt><dd id="receive-delay">—</dd>
+      <dt>Ultimo aggiornamento</dt><dd id="age">—</dd>
+    </dl>
+    <dl aria-label="Comando motori">
+      <dt>Uscita SX</dt><dd id="motor-left">—</dd>
+      <dt>Uscita DX</dt><dd id="motor-right">—</dd>
+      <dt>Gradino SX</dt><dd id="target-left">—</dd>
+      <dt>Gradino DX</dt><dd id="target-right">—</dd>
+      <dt>Telemetria motori</dt><dd id="motor-status">In attesa</dd>
+    </dl>
+    <p class="info">W/S e Q/E cambiano il gradino a ogni pressione e lo mantengono al rilascio. A/D correggono mentre sono premuti. Premi STOP, Spazio o Esc per fermarti. In retro verifica lo spazio dietro il Rover.</p>
+    <h2>Storico diagnostico</h2>
+    <dl aria-label="Ping">
+      <dt>Ping video (RTT WebRTC)</dt><dd id="video-rtt">—</dd>
+      <dt>Ping radiocomando</dt><dd id="control-rtt">—</dd>
+    </dl>
+    <div class="settings">
+      <label>Percorso Tailscale
+        <select id="network-path">
+          <option value="unknown">Non verificato</option><option value="direct">Diretto</option>
+          <option value="derp">Relay DERP</option><option value="peer-relay">Peer relay</option>
+        </select>
+      </label>
+      <button id="download-diagnostics" type="button">Scarica diagnostica JSON</button>
+      <button id="reset-diagnostics" type="button">Nuova misura</button>
+    </div>
+    <p class="info">La pagina registra le misure finché è aperta. Scarica il file prima di ricaricarla. «Nuova misura» azzera lo storico.</p>
+  </aside>
+  <section class="stage" aria-label="Video in diretta">
+    <video id="player" autoplay playsinline muted hidden aria-label="Video WebRTC della Emeet 1"></video>
+  </section>
 </main>
 <script src="/runtime-config.js"></script>
 <script type="module" src="/prova-video-webrtc.js"></script>
