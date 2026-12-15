@@ -3,11 +3,13 @@ import {createDiagnosticHistory, createDriveControls, milliseconds} from '/video
 const $ = id => document.getElementById(id);
 const origin = window.TERMINATOR_CONFIG?.roverHttpsOrigin;
 const player = $('player');
+const lightPreset = $('preset');
 const freshnessMs = 1000;
 const retryMs = 2000;
 let originalMode;
 let activeMode;
 let cameraValues;
+let appliedPreset;
 let captureLimit;
 let media, retry;
 let watching = Boolean(origin);
@@ -68,7 +70,8 @@ function renderMotors(now) {
 function logSettings(reason) {
   log('settings', {
     reason, requested_resolution: $('resolution').value, requested_fps: Number($('fps').value),
-    capture_limit_fps: captureLimit ?? null, preset: 'sunlight', camera_values: cameraValues ?? null,
+    capture_limit_fps: captureLimit ?? null, requested_preset: lightPreset.value,
+    preset: appliedPreset ?? null, camera_values: cameraValues ?? null,
     tailscale_path: $('network-path').value,
   });
 }
@@ -90,9 +93,15 @@ function updateControls() {
   $('close-video').disabled = busy || (!watching && !activeMode);
   $('resolution').disabled = busy;
   $('fps').disabled = busy;
+  lightPreset.disabled = busy || !origin;
 }
 
-function cameraMode(mode, {sunlight = false, expected} = {}) {
+function cameraStatus(message, warning = false) {
+  $('camera-status').textContent = message;
+  $('camera-status').toggleAttribute('data-warning', warning);
+}
+
+function cameraMode(mode, {preset, expected} = {}) {
   const url = new URL('/ws', origin);
   url.protocol = 'wss:';
   return new Promise((resolve, reject) => {
@@ -128,11 +137,20 @@ function cameraMode(mode, {sunlight = false, expected} = {}) {
           finish('La modalità della Emeet è cambiata da un’altra pagina. Verifica prima di ripristinarla.');
           return;
         }
+        if (preset && !Object.hasOwn(message.presets ?? {}, preset)) {
+          finish('Preset luce non disponibile sulla Emeet 1.');
+          return;
+        }
+        if (!mode) {
+          stage = 'preset';
+          socket.send(`preset:${preset}`);
+          return;
+        }
         if (!message.sizes.includes(mode.size) || !message.capture_options?.includes(mode.fps)) {
           finish('Modalità non disponibile sulla Emeet 1 o servizio Rover da aggiornare.');
           return;
         }
-        if (sunlight && !originalMode) originalMode = current;
+        if (preset && !originalMode) originalMode = current;
         stage = 'mode';
         socket.send(`mode:${mode.size}:${mode.fps}`);
       } else if (stage === 'mode' && message.type === 'config') {
@@ -142,14 +160,17 @@ function cameraMode(mode, {sunlight = false, expected} = {}) {
         }
         captureLimit = message.capture_fps;
         $('capture-fps').textContent = `${captureLimit} fps`;
-        if (!sunlight) finish();
+        if (!preset) finish();
         else {
           activeMode = mode;
           stage = 'preset';
-          socket.send('preset:sunlight');
+          socket.send(`preset:${preset}`);
         }
       } else if (stage === 'preset' && message.type === 'preset_result') {
-        cameraValues = message.camera_values?.[0];
+        if (message.ok) {
+          appliedPreset = preset;
+          cameraValues = message.camera_values?.[0];
+        }
         finish(message.ok ? null : message.detail, message.detail);
       }
     };
@@ -329,7 +350,7 @@ async function collectStats(session) {
     video_rtt_ms: rtt, codec: report.get(video.codecId)?.mimeType ?? null,
     capture_to_draw_estimate_avg_ms: average('captureMs'), receive_to_draw_avg_ms: average('receiveMs'),
     last_frame_age_ms: lastFrame ? milliseconds(performance.now() - lastFrame) : null,
-    video_fresh: freshVideo(), tailscale_path: $('network-path').value,
+    video_fresh: freshVideo(), preset: appliedPreset ?? null, tailscale_path: $('network-path').value,
   });
 }
 
@@ -353,9 +374,9 @@ async function ensureVideo() {
   updateControls();
   status('Configuro la Emeet 1…');
   try {
-    const detail = await cameraMode(mode, {sunlight: true});
+    const detail = await cameraMode(mode, {preset: lightPreset.value});
     configured = true;
-    $('camera-status').textContent = detail;
+    cameraStatus(detail);
     logSettings('camera_config');
   } catch (error) {
     log('webrtc_error', {detail: error.message, stage: 'camera_config'});
@@ -382,6 +403,30 @@ for (const id of ['resolution', 'fps']) {
     ensureVideo();
   };
 }
+
+lightPreset.onchange = async () => {
+  const preset = lightPreset.value;
+  logSettings('preset_requested');
+  if (!watching || !configured) {
+    ensureVideo();
+    return;
+  }
+  busy = true;
+  updateControls();
+  cameraStatus(`Applico ${lightPreset.selectedOptions[0].text} alla Emeet 1…`);
+  try {
+    cameraStatus(await cameraMode(null, {preset}));
+    logSettings('preset_result');
+  } catch (error) {
+    cameraStatus(error.message, true);
+    log('preset_error', {preset, detail: error.message});
+    if (appliedPreset) lightPreset.value = appliedPreset;
+  } finally {
+    busy = false;
+    updateControls();
+    ensureVideo();
+  }
+};
 
 $('close-video').onclick = async () => {
   watching = false;

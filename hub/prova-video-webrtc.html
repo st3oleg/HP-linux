@@ -53,11 +53,20 @@
     <div class="settings">
       <label>Risoluzione <select id="resolution"><option value="640x480">640 × 480</option><option value="1920x1080">1920 × 1080</option></select></label>
       <label>Acquisizione <select id="fps"><option value="15">15 fps</option><option value="30" selected>30 fps</option></select></label>
+      <label>Luce Emeet 1
+        <select id="preset">
+          <option value="night_plus">Notturno+</option>
+          <option value="night">Notturno</option>
+          <option value="balanced">Bilanciato</option>
+          <option value="daylight">Diurno</option>
+          <option value="sunlight" selected>Sole forte</option>
+        </select>
+      </label>
       <button id="start" type="button" hidden>Riprendi video</button>
       <button id="close-video" type="button" disabled>Chiudi e ripristina acquisizione</button>
       <a id="player-link" hidden target="_blank" rel="noopener">Apri il player del Rover</a>
     </div>
-    <p id="camera-status" class="info"></p>
+    <p id="camera-status" class="info" role="status"></p>
     <dl aria-label="Misure video">
       <dt>Risoluzione effettiva</dt><dd id="size">—</dd>
       <dt>Limite di acquisizione</dt><dd id="capture-fps">—</dd>
