@@ -1,4 +1,4 @@
-'use strict';
+import {createDiagnosticHistory, createDriveControls, milliseconds} from '/video-trial.js';
 
 const $ = id => document.getElementById(id);
 const frameCanvas = $('video');
@@ -7,14 +7,9 @@ const resolution = $('resolution');
 const preset = $('preset');
 const fps = $('fps');
 const jpegProfile = $('jpeg-profile');
-const buttons = [...document.querySelectorAll('[data-drive]')];
-const held = new Map();
-const turns = {a: -1, d: 1};
-const steps = {w: 'w', s: 's', q: 'a', e: 'd'};
 const freshnessMs = 1000;
 const videoBytesPerSecond = 100_000;
-const diagnosticLimit = 20_000;
-const probes = {video: {last: -Infinity}, control: {last: -Infinity}};
+let videoProbe = {last: -Infinity};
 let diagnosticNonce = 0;
 let diagnosticsSupported = false;
 let compactAvailable = false;
@@ -23,14 +18,8 @@ let framePending = false;
 let frameTiming = null;
 let actualSize = null;
 let cameraValues = null;
-let diagnosticStart = performance.now();
-let diagnosticStartIso = new Date().toISOString();
-let diagnosticRecords = [];
-let diagnosticCount = 0;
-let video, control, frameTimer, requestTimeout;
-let videoRetry, controlRetry, controlTimeout;
+let video, frameTimer, requestTimeout, videoRetry;
 let videoRetryMs = 500;
-let controlRetryMs = 500;
 let pageActive = true;
 let lastFrame = 0;
 let frameRequested = 0;
@@ -39,19 +28,7 @@ let captureFps = 4;
 let changingSize = false;
 let selectedPreset = 'sunlight';
 let changingPreset = false;
-let presenceSeen = 0;
-let lastDriveReady = null;
-let turn = 0;
 let samples = [];
-
-const milliseconds = value => Math.round(value * 10) / 10;
-
-function logDiagnostic(type, values = {}, time = performance.now()) {
-  diagnosticRecords[diagnosticCount % diagnosticLimit] = {
-    elapsed_ms: milliseconds(time - diagnosticStart), type, ...values,
-  };
-  diagnosticCount++;
-}
 
 function logSettings(reason) {
   logDiagnostic('settings', {
@@ -62,52 +39,36 @@ function logSettings(reason) {
   });
 }
 
-function resetProbe(channel) {
-  probes[channel] = {last: -Infinity};
-  $(`${channel}-rtt`).textContent = '—';
+function resetProbe() {
+  videoProbe = {last: -Infinity};
+  $('video-rtt').textContent = '—';
 }
 
-function probeConnection(channel, socket, now) {
-  if (!diagnosticsSupported || socket?.readyState !== WebSocket.OPEN) return;
-  const probe = probes[channel];
-  if (probe.nonce !== undefined) {
-    if (now - probe.last < 5000) return;
-    logDiagnostic('ping_timeout', {channel}, now);
-    $(`${channel}-rtt`).textContent = 'Timeout';
-    delete probe.nonce;
+function probeVideo(now) {
+  if (!diagnosticsSupported || video?.readyState !== WebSocket.OPEN) return;
+  if (videoProbe.nonce !== undefined) {
+    if (now - videoProbe.last < 5000) return;
+    logDiagnostic('ping_timeout', {channel: 'video'}, now);
+    $('video-rtt').textContent = 'Timeout';
+    delete videoProbe.nonce;
   }
-  if (now - probe.last < 3000 || (channel === 'video' && (framePending || changingSize || changingPreset))) return;
-  probe.nonce = ++diagnosticNonce;
-  probe.last = now;
-  if (channel === 'video') send(socket, `ping:${probe.nonce}`);
-  else sendControl({type: 'diagnostic_ping', nonce: probe.nonce});
+  if (now - videoProbe.last < 3000 || framePending || changingSize || changingPreset) return;
+  videoProbe.nonce = ++diagnosticNonce;
+  videoProbe.last = now;
+  send(video, `ping:${videoProbe.nonce}`);
 }
 
-function receiveProbe(channel, nonce) {
-  const probe = probes[channel];
-  if (probe.nonce === undefined || probe.nonce !== nonce) return;
+function receiveProbe(nonce) {
+  if (videoProbe.nonce === undefined || videoProbe.nonce !== nonce) return;
   const now = performance.now();
-  const rtt = milliseconds(now - probe.last);
-  delete probe.nonce;
-  $(`${channel}-rtt`).textContent = `${rtt} ms`;
-  logDiagnostic('ping', {channel, rtt_ms: rtt}, now);
-}
-
-function diagnosticReport() {
-  const offset = Math.max(0, diagnosticCount - diagnosticLimit);
-  return {
-    schema: 'terminator-video-ws-diagnostics-v1', started_at: diagnosticStartIso,
-    exported_at: new Date().toISOString(), discarded_events: offset,
-    events: Array.from({length: diagnosticCount - offset}, (_, i) => diagnosticRecords[(offset + i) % diagnosticLimit]),
-  };
+  const rtt = milliseconds(now - videoProbe.last);
+  delete videoProbe.nonce;
+  $('video-rtt').textContent = `${rtt} ms`;
+  logDiagnostic('ping', {channel: 'video', rtt_ms: rtt}, now);
 }
 
 function send(socket, value) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(value);
-}
-
-function sendControl(value) {
-  send(control, JSON.stringify(value));
 }
 
 function freshVideo() {
@@ -115,43 +76,18 @@ function freshVideo() {
     performance.now() - lastFrame < freshnessMs);
 }
 
-function ready() {
-  return pageActive && !document.hidden && document.hasFocus() &&
-    freshVideo() && control?.readyState === WebSocket.OPEN &&
-    performance.now() - presenceSeen < 1200 && presenceSeen > 0;
-}
-
 function setVideoStatus(message, warning = false) {
   $('video-status').textContent = message;
   $('video-status').toggleAttribute('data-warning', warning);
 }
 
-function updateControls() {
-  const driveReady = ready();
-  if (driveReady !== lastDriveReady) {
-    lastDriveReady = driveReady;
-    $('drive-status').textContent = driveReady ? 'Radiocomando pronto' : 'Radiocomando in attesa di video e controllo aggiornati';
-  }
-  $('stop').disabled = control?.readyState !== WebSocket.OPEN;
-  resolution.disabled = held.size > 0 || changingSize || changingPreset || resolution.querySelectorAll('option:not(:disabled)').length < 2 ||
+function updateSettings(driving) {
+  resolution.disabled = driving || changingSize || changingPreset || resolution.querySelectorAll('option:not(:disabled)').length < 2 ||
     video?.readyState !== WebSocket.OPEN;
-  preset.disabled = held.size > 0 || changingSize || changingPreset || preset.options.length < 2 || video?.readyState !== WebSocket.OPEN;
-  fps.disabled = held.size > 0 || changingSize || changingPreset || !selectedSize || video?.readyState !== WebSocket.OPEN;
-  jpegProfile.disabled = held.size > 0 || changingSize || changingPreset || !compactAvailable ||
+  preset.disabled = driving || changingSize || changingPreset || preset.options.length < 2 || video?.readyState !== WebSocket.OPEN;
+  fps.disabled = driving || changingSize || changingPreset || !selectedSize || video?.readyState !== WebSocket.OPEN;
+  jpegProfile.disabled = driving || changingSize || changingPreset || !compactAvailable ||
     selectedSize !== '640x480' || video?.readyState !== WebSocket.OPEN;
-  for (const button of buttons) button.disabled = !driveReady;
-}
-
-function stop(message, globalStop = false) {
-  const wasDriving = held.size > 0;
-  held.clear();
-  turn = 0;
-  if (globalStop || wasDriving) {
-    sendControl({type: globalStop ? 'stop' : 'release'});
-    logDiagnostic('drive_release', {reason: message});
-  }
-  updateControls();
-  $('drive-status').textContent = message;
 }
 
 function clearFrame() {
@@ -188,7 +124,7 @@ function changePreset() {
   clearTimeout(requestTimeout);
   clearFrame();
   $('preset-status').textContent = `Applico ${preset.selectedOptions[0].text} alla Emeet 1…`;
-  updateControls();
+  drive.refresh();
   send(video, `preset:${selectedPreset}`);
   requestTimeout = setTimeout(() => video.close(), 15000);
 }
@@ -222,7 +158,7 @@ async function receiveVideo(socket, data) {
       }
       logSettings('camera_config');
       if (message.error) logDiagnostic('camera_config_error', {detail: message.error});
-      updateControls();
+      drive.refresh();
       setVideoStatus(message.error ?? (message.sizes.length ? 'Attendo la Emeet 1…' : 'Emeet 1 non disponibile.'),
         Boolean(message.error) || message.sizes.length === 0);
       if (message.sizes.length && preset.value) changePreset();
@@ -235,7 +171,7 @@ async function receiveVideo(socket, data) {
       if (!message.ok) logDiagnostic('preset_error', {detail: message.detail});
       $('preset-status').textContent = message.detail;
       $('preset-status').toggleAttribute('data-warning', !message.ok);
-      updateControls();
+      drive.refresh();
       queueFrame(300);
     } else if (message.type === 'frame_error') {
       framePending = false;
@@ -243,13 +179,13 @@ async function receiveVideo(socket, data) {
       if (changingSize || changingPreset) return;
       clearTimeout(requestTimeout);
       clearFrame();
-      stop('Radiocomando disabilitato · video indisponibile');
+      drive.stop('Radiocomando disabilitato · video indisponibile');
       setVideoStatus(message.error, true);
       queueFrame(750);
     } else if (message.type === 'frame_timing') {
       frameTiming = {...message, received_at: performance.now()};
     } else if (message.type === 'diagnostic_pong') {
-      receiveProbe('video', message.nonce);
+      receiveProbe(message.nonce);
     }
     return;
   }
@@ -267,7 +203,7 @@ async function receiveVideo(socket, data) {
     if (size !== selectedSize) {
       logDiagnostic('resolution_mismatch', {effective_resolution: size, requested_resolution: selectedSize});
       clearFrame();
-      stop('Radiocomando disabilitato · risoluzione non confermata');
+      drive.stop('Radiocomando disabilitato · risoluzione non confermata');
       setVideoStatus(`La camera restituisce ${image.width} × ${image.height}. Attendo ${selectedSize}.`, true);
       queueFrame(750);
       return;
@@ -280,11 +216,11 @@ async function receiveVideo(socket, data) {
     const now = performance.now();
     videoRetryMs = 500;
     const timely = now - frameRequested < freshnessMs;
-    if (held.size && !ready()) stop('Radiocomando in attesa di video e controllo aggiornati');
+    drive.refresh();
     if (timely) lastFrame = now;
     else {
       lastFrame = 0;
-      stop('Radiocomando disabilitato · video in ritardo');
+      drive.stop('Radiocomando disabilitato · video in ritardo');
     }
     samples.push({at: now, bytes: data.size});
     samples = samples.filter(sample => now - sample.at < 3000);
@@ -316,7 +252,7 @@ async function receiveVideo(socket, data) {
     $('bandwidth').textContent = throughput === null ? '—' : `${(throughput / 1000).toFixed(1)} KB/s`;
     $('frame-time').textContent = `${Math.round(now - frameRequested)} ms`;
     setVideoStatus(timely ? 'Video WebSocket attivo' : 'Video in ritardo', !timely);
-    updateControls();
+    drive.refresh();
     const targetFps = Number(fps.value);
     const interval = 1000 * (targetFps === 15 ? 1 / targetFps :
       Math.max(1 / targetFps, data.size / videoBytesPerSecond));
@@ -350,7 +286,7 @@ function connectVideo() {
   framePending = false;
   diagnosticsSupported = false;
   compactAvailable = false;
-  resetProbe('video');
+  resetProbe();
   preset.replaceChildren();
   $('preset-status').textContent = '';
   $('jpeg-status').textContent = '';
@@ -372,12 +308,12 @@ function connectVideo() {
     video = null;
     framePending = false;
     logDiagnostic('connection', {channel: 'video', state: 'closed', code: event.code});
-    resetProbe('video');
+    resetProbe();
     clearTimeout(frameTimer);
     clearTimeout(requestTimeout);
     clearFrame();
     $('capture-fps').textContent = '—';
-    stop('Radiocomando disabilitato · video scollegato');
+    drive.stop('Radiocomando disabilitato · video scollegato');
     setVideoStatus('Video scollegato · riconnessione automatica…', true);
     if (pageActive) {
       videoRetry = setTimeout(connectVideo, videoRetryMs);
@@ -386,68 +322,17 @@ function connectVideo() {
   };
 }
 
-function connectControl() {
-  clearTimeout(controlRetry);
-  if (!pageActive || control) return;
-  const url = roverSocketUrl();
-  if (!url) return;
-  presenceSeen = 0;
-  resetProbe('control');
-  const driveSocket = new WebSocket(url, 'terminator-video-drive-v1');
-  control = driveSocket;
-  controlTimeout = setTimeout(() => driveSocket.close(), 6000);
-  driveSocket.onopen = () => {
-    if (driveSocket.protocol !== 'terminator-video-drive-v1') driveSocket.close();
-    else logDiagnostic('connection', {channel: 'control', state: 'open'});
-  };
-  driveSocket.onmessage = event => {
-    if (driveSocket !== control) return;
-    const message = JSON.parse(event.data);
-    if (message.type === 'gcs_presence') {
-      clearTimeout(controlTimeout);
-      controlTimeout = setTimeout(() => driveSocket.close(), 3000);
-      controlRetryMs = 500;
-      if (held.size && !ready()) stop('Radiocomando in attesa di video e controllo aggiornati');
-      presenceSeen = performance.now();
-      sendControl({type: 'gcs_hold', challenge: message.challenge, held: ready() && held.size > 0});
-      updateControls();
-    } else if (message.type === 'diagnostic_pong') {
-      receiveProbe('control', message.nonce);
-    } else if (message.type === 'drive_blocked' || (message.type === 'command_ack' && message.accepted === false)) {
-      stop(message.detail);
-    }
-  };
-  driveSocket.onclose = event => {
-    if (driveSocket !== control) return;
-    control = null;
-    logDiagnostic('connection', {channel: 'control', state: 'closed', code: event.code});
-    resetProbe('control');
-    presenceSeen = 0;
-    clearTimeout(controlTimeout);
-    stop('Radiocomando scollegato · riconnessione automatica…');
-    if (pageActive) {
-      controlRetry = setTimeout(connectControl, controlRetryMs);
-      controlRetryMs = Math.min(controlRetryMs * 2, 8000);
-    }
-  };
-}
-
-function connect() {
-  connectVideo();
-  connectControl();
-}
-
 preset.onchange = changePreset;
 function changeMode() {
   logSettings('mode_requested');
   const requestedCaptureFps = fps.value === '15' ? 15 : 4;
   if (resolution.value === selectedSize && requestedCaptureFps === captureFps) return;
-  stop('Radiocomando in attesa · cambio modalità video');
+  drive.stop('Radiocomando in attesa · cambio modalità video');
   changingSize = true;
   clearTimeout(frameTimer);
   clearTimeout(requestTimeout);
   clearFrame();
-  updateControls();
+  drive.refresh();
   setVideoStatus('Cambio modalità video…');
   send(video, `mode:${resolution.value}:${requestedCaptureFps}`);
   requestTimeout = setTimeout(() => video.close(), 8000);
@@ -458,113 +343,34 @@ jpegProfile.onchange = () => {
   preferredJpegProfile = jpegProfile.value;
   logSettings('jpeg_profile_requested');
 };
-$('network-path').onchange = () => logSettings('tailscale_path');
-$('reset-diagnostics').onclick = () => {
-  diagnosticStart = performance.now();
-  diagnosticStartIso = new Date().toISOString();
-  diagnosticRecords = [];
-  diagnosticCount = 0;
-  resetProbe('video');
-  resetProbe('control');
-  logSettings('new_measurement');
-};
-$('download-diagnostics').onclick = () => {
-  const report = diagnosticReport();
-  const url = URL.createObjectURL(new Blob([JSON.stringify(report)], {type: 'application/json'}));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `diagnostica-video-ws-${report.exported_at.replaceAll(':', '-')}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
-$('stop').onclick = () => stop('STOP inviato al Rover', true);
-
-function updateTurn() {
-  const keys = new Set(held.values());
-  const direction = Number(keys.has('d')) - Number(keys.has('a'));
-  if (direction === turn) return;
-  turn = direction;
-  sendControl({type: 'motor_turn', direction});
-}
-
-function press(input, key) {
-  if (!ready() || held.has(input)) return;
-  held.set(input, key);
-  $('drive-status').textContent = 'Radiocomando pronto';
-  updateControls();
-  if (key in turns) updateTurn();
-  else {
-    sendControl({type: 'motor_step', cmd: steps[key], command_id: String(Date.now())});
-    if (turn) sendControl({type: 'motor_turn', direction: turn});
-  }
-}
-
-function release(input) {
-  if (!held.delete(input)) return;
-  updateTurn();
-  if (![...held.values()].some(key => key in steps)) sendControl({type: 'release'});
-  updateControls();
-}
-
-for (const button of buttons) {
-  button.onpointerdown = event => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    button.setPointerCapture(event.pointerId);
-    press(event.pointerId, button.dataset.drive);
-  };
-  button.onpointerup = button.onpointercancel = button.onlostpointercapture = event => release(event.pointerId);
-}
-window.addEventListener('keydown', event => {
-  if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
-  if (event.code === 'Escape' || (event.code === 'Space' && !event.target.matches?.('select'))) {
-    event.preventDefault();
-    if (!event.repeat) stop('STOP inviato al Rover', true);
-    return;
-  }
-  const key = event.key.toLowerCase();
-  if (event.target.matches?.('input, textarea, select, [contenteditable]') || !(key in steps || key in turns)) return;
-  event.preventDefault();
-  if (!event.repeat) press(event.code, key);
-});
-window.addEventListener('keyup', event => release(event.code));
-window.addEventListener('blur', () => stop('Radiocomando disabilitato · finestra senza focus'));
+const {log: logDiagnostic} = createDiagnosticHistory({transport: 'ws', logSettings, onReset: () => {
+  resetProbe();
+  drive.resetProbe();
+}});
+const drive = createDriveControls({origin: window.TERMINATOR_CONFIG?.roverHttpsOrigin, freshVideo,
+  log: logDiagnostic, updateSettings, allowProbe: () => diagnosticsSupported});
 window.addEventListener('pagehide', () => {
   pageActive = false;
   clearTimeout(videoRetry);
-  clearTimeout(controlRetry);
   clearTimeout(frameTimer);
   clearTimeout(requestTimeout);
-  clearTimeout(controlTimeout);
-  stop('Radiocomando disabilitato');
   const oldVideo = video;
-  const oldControl = control;
-  video = control = null;
+  video = null;
   oldVideo?.close();
-  oldControl?.close();
 });
 window.addEventListener('pageshow', () => {
   pageActive = true;
-  connect();
+  connectVideo();
 });
-window.addEventListener('online', connect);
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stop('Radiocomando disabilitato · scheda nascosta');
-});
+window.addEventListener('online', connectVideo);
 setInterval(() => {
-  const now = performance.now();
-  if (pageActive) {
-    probeConnection('video', video, now);
-    probeConnection('control', control, now);
-  }
+  if (pageActive) probeVideo(performance.now());
   if (lastFrame) {
     $('age').textContent = `${Math.round(performance.now() - lastFrame)} ms fa`;
     if (!freshVideo() && !$('video-status').hasAttribute('data-warning')) setVideoStatus('Video in ritardo', true);
   }
-  if (held.size && !ready()) stop('Radiocomando in attesa di video e controllo aggiornati');
-  if (ready() && turn) sendControl({type: 'motor_turn_keepalive', direction: turn});
-  updateControls();
 }, 100);
 
 logSettings('page_open');
-connect();
+connectVideo();
+drive.connect();

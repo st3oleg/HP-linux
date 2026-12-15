@@ -120,6 +120,10 @@ def create_app():
     def webrtc_test_script():
         return send_file(HERE / "prova-video-webrtc.js")
 
+    @app.get("/video-trial.js")
+    def video_trial_script():
+        return send_file(HERE / "video-trial.js")
+
     @app.get("/dashboard-background.png")
     def dashboard_background():
         return send_file(HERE / "dashboard-background.png", mimetype="image/png")

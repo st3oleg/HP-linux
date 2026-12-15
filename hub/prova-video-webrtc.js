@@ -1,10 +1,40 @@
-'use strict';
+import {createDiagnosticHistory, createDriveControls, milliseconds} from '/video-trial.js';
 
 const $ = id => document.getElementById(id);
 const origin = window.TERMINATOR_CONFIG?.roverHttpsOrigin;
 const player = $('player');
+const freshnessMs = 1000;
 let originalMode;
 let activeMode;
+let cameraValues;
+let captureLimit;
+let media, retry;
+let watching = false;
+let lastFrame = 0;
+let estimatedFrameAge = null;
+let frames = [];
+let previousStats;
+
+const {log} = createDiagnosticHistory({transport: 'webrtc', logSettings, onReset: () => {
+  drive.resetProbe();
+  previousStats = undefined;
+  frames = [];
+}});
+const drive = createDriveControls({origin, freshVideo, log});
+
+function logSettings(reason) {
+  log('settings', {
+    reason, requested_resolution: $('resolution').value, requested_fps: Number($('fps').value),
+    capture_limit_fps: captureLimit ?? null, preset: 'sunlight', camera_values: cameraValues ?? null,
+    tailscale_path: $('network-path').value,
+  });
+}
+
+function freshVideo() {
+  const age = performance.now() - lastFrame;
+  return media?.pc.connectionState === 'connected' && !player.paused && lastFrame > 0 && age < freshnessMs &&
+    (estimatedFrameAge === null || estimatedFrameAge + age < freshnessMs);
+}
 
 function status(message, warning = false) {
   $('status').textContent = message;
@@ -13,7 +43,7 @@ function status(message, warning = false) {
 
 function setBusy(busy) {
   $('start').disabled = busy || Boolean(activeMode);
-  $('stop').disabled = busy || !originalMode;
+  $('close-video').disabled = busy || !originalMode;
   $('resolution').disabled = busy || Boolean(activeMode);
   $('fps').disabled = busy || Boolean(activeMode);
 }
@@ -66,6 +96,8 @@ function cameraMode(mode, {sunlight = false, expected} = {}) {
           finish(message.error || 'Il Rover non ha confermato la modalità richiesta.');
           return;
         }
+        captureLimit = message.capture_fps;
+        $('capture-fps').textContent = `${captureLimit} fps`;
         if (!sunlight) finish();
         else {
           activeMode = mode;
@@ -73,9 +105,187 @@ function cameraMode(mode, {sunlight = false, expected} = {}) {
           socket.send('preset:sunlight');
         }
       } else if (stage === 'preset' && message.type === 'preset_result') {
+        cameraValues = message.camera_values?.[0];
         finish(message.ok ? null : message.detail, message.detail);
       }
     };
+  });
+}
+
+function mediaUrl(path) {
+  const url = new URL(path, origin);
+  url.port = '8443';
+  return url;
+}
+
+function waitForIce(pc, signal) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    function done(error) {
+      pc.removeEventListener('icegatheringstatechange', check);
+      signal.removeEventListener('abort', abort);
+      if (error) reject(error);
+      else resolve();
+    }
+    function check() { if (pc.iceGatheringState === 'complete') done(); }
+    function abort() { done(signal.reason); }
+    pc.addEventListener('icegatheringstatechange', check);
+    signal.addEventListener('abort', abort, {once: true});
+    if (signal.aborted) abort();
+    else check();
+  });
+}
+
+function deleteSession(sessionUrl) {
+  if (sessionUrl) fetch(sessionUrl, {method: 'DELETE', keepalive: true, signal: AbortSignal.timeout(3000)}).catch(() => {});
+}
+
+function closeMedia() {
+  clearTimeout(retry);
+  const session = media;
+  media = undefined;
+  lastFrame = 0;
+  estimatedFrameAge = null;
+  previousStats = undefined;
+  frames = [];
+  if (session) {
+    clearTimeout(session.timer);
+    session.abort.abort();
+    session.pc.close();
+    if (session.frameCallback) player.cancelVideoFrameCallback(session.frameCallback);
+    deleteSession(session.url);
+    log('connection', {channel: 'video', state: 'closed'});
+  }
+  player.srcObject = null;
+  for (const id of ['size', 'actual-fps', 'frame-size', 'bandwidth', 'packets-lost', 'capture-delay', 'receive-delay', 'age', 'video-rtt']) {
+    $(id).textContent = '—';
+  }
+  drive.refresh();
+}
+
+function reconnectMedia(session, reason) {
+  if (media !== session) return;
+  log('webrtc_error', {detail: reason});
+  closeMedia();
+  if (watching) {
+    status(`${reason} Riconnessione WebRTC…`, true);
+    retry = setTimeout(connectMedia, 1800);
+  }
+}
+
+function watchFrames(session) {
+  session.frameCallback = player.requestVideoFrameCallback((now, frame) => {
+    if (session !== media) return;
+    // Rilascia i tasti se il fotogramma precedente era già scaduto.
+    drive.refresh();
+    lastFrame = now;
+    const display = frame.expectedDisplayTime;
+    const captureAge = display - frame.captureTime;
+    const receiveAge = display - frame.receiveTime;
+    estimatedFrameAge = Number.isFinite(captureAge) && captureAge >= 0 ? milliseconds(captureAge) : null;
+    const receiverMs = Number.isFinite(receiveAge) && receiveAge >= 0 ? milliseconds(receiveAge) : null;
+    frames.push({presentation: frame.presentedFrames, captureMs: estimatedFrameAge, receiveMs: receiverMs});
+    if (frames.length > 120) frames.shift();
+    $('size').textContent = `${frame.width} × ${frame.height}`;
+    $('capture-delay').textContent = estimatedFrameAge === null ? '—' : `${estimatedFrameAge} ms`;
+    $('receive-delay').textContent = receiverMs === null ? '—' : `${receiverMs} ms`;
+    drive.refresh();
+    watchFrames(session);
+  });
+}
+
+async function connectMedia() {
+  if (!watching || media) return;
+  if (!player.requestVideoFrameCallback) {
+    status('Il browser non supporta la verifica dei fotogrammi. Apri la prova con Chrome o Edge aggiornato.', true);
+    return;
+  }
+  const endpoint = mediaUrl('/usb1/whep');
+  const pc = new RTCPeerConnection();
+  const session = {pc, abort: new AbortController()};
+  const signal = session.abort.signal;
+  media = session;
+  session.timer = setTimeout(() => reconnectMedia(session, 'Il server non ha avviato il video.'), 22000);
+  pc.addTransceiver('video', {direction: 'recvonly'});
+  pc.ontrack = ({streams, track}) => {
+    if (media !== session) return;
+    player.srcObject = streams[0] ?? new MediaStream([track]);
+    player.play().catch(() => {});
+    watchFrames(session);
+  };
+  pc.onconnectionstatechange = () => {
+    if (media !== session) return;
+    log('connection', {channel: 'video', state: pc.connectionState});
+    if (pc.connectionState === 'connected') {
+      clearTimeout(session.timer);
+      session.connectedAt = performance.now();
+      status('WebRTC collegato. Attendo fotogrammi aggiornati.');
+    } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+      reconnectMedia(session, 'Collegamento video WebRTC interrotto.');
+    }
+  };
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    // Il server del Rover offre un candidato privato Tailscale. L’offerta include i candidati locali.
+    await waitForIce(pc, signal);
+    const response = await fetch(endpoint, {method: 'POST', headers: {'Content-Type': 'application/sdp'},
+      body: pc.localDescription.sdp, signal});
+    if (response.status !== 201) throw new Error(`Avvio MediaMTX fallito (HTTP ${response.status}).`);
+    const location = response.headers.get('Location');
+    if (location) {
+      const url = new URL(location, endpoint);
+      if (url.origin === endpoint.origin && url.pathname.startsWith(`${endpoint.pathname}/`)) session.url = url;
+    }
+    if (media !== session) {
+      deleteSession(session.url);
+      return;
+    }
+    await pc.setRemoteDescription({type: 'answer', sdp: await response.text()});
+  } catch (error) {
+    reconnectMedia(session, error.message);
+  }
+}
+
+async function collectStats(session) {
+  const report = await session.pc.getStats();
+  if (session !== media) return;
+  const entries = [...report.values()];
+  const video = entries.find(item => item.type === 'inbound-rtp' && (item.kind ?? item.mediaType) === 'video');
+  if (!video) return;
+  const transport = report.get(video.transportId) ?? entries.find(item => item.type === 'transport');
+  const pair = report.get(transport?.selectedCandidatePairId) ??
+    entries.find(item => item.type === 'candidate-pair' && item.nominated && item.state === 'succeeded');
+  const rtt = Number.isFinite(pair?.currentRoundTripTime) ? milliseconds(pair.currentRoundTripTime * 1000) : null;
+  const last = previousStats?.id === video.id ? previousStats : undefined;
+  const elapsed = last ? (video.timestamp - last.timestamp) / 1000 : 0;
+  const presented = frames.at(-1)?.presentation ?? last?.presented ?? 0;
+  const receivedBytes = last && video.bytesReceived >= last.bytesReceived ? video.bytesReceived - last.bytesReceived : null;
+  const receivedFrames = last ? video.framesReceived - last.framesReceived : 0;
+  const kilobytesPerSecond = elapsed > 0 && receivedBytes !== null ? milliseconds(receivedBytes / (1000 * elapsed)) : null;
+  const kilobytesPerFrame = receivedFrames > 0 && receivedBytes !== null ? milliseconds(receivedBytes / (1000 * receivedFrames)) : null;
+  const fps = elapsed > 0 && presented >= last.presented ? milliseconds((presented - last.presented) / elapsed) : null;
+  const measured = frames;
+  frames = [];
+  function average(field) {
+    const values = measured.map(frame => frame[field]).filter(Number.isFinite);
+    return values.length ? milliseconds(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+  }
+  previousStats = {...video, presented};
+  $('actual-fps').textContent = fps === null ? '—' : fps.toFixed(1);
+  $('frame-size').textContent = kilobytesPerFrame === null ? '—' : `${kilobytesPerFrame.toFixed(1)} KB`;
+  $('bandwidth').textContent = kilobytesPerSecond === null ? '—' : `${kilobytesPerSecond.toFixed(1)} KB/s`;
+  $('packets-lost').textContent = video.packetsLost ?? '—';
+  $('video-rtt').textContent = rtt === null ? '—' : `${rtt} ms`;
+  log('webrtc_sample', {
+    resolution: player.videoWidth && player.videoHeight ? `${player.videoWidth}x${player.videoHeight}` : null,
+    capture_limit_fps: captureLimit ?? null, displayed_fps: fps, received_kb_s: kilobytesPerSecond,
+    received_kb_per_frame_avg: kilobytesPerFrame,
+    frames_decoded: video.framesDecoded ?? null, frames_dropped: video.framesDropped ?? null,
+    packets_lost: video.packetsLost ?? null, jitter_ms: Number.isFinite(video.jitter) ? milliseconds(video.jitter * 1000) : null,
+    video_rtt_ms: rtt, codec: report.get(video.codecId)?.mimeType ?? null,
+    capture_to_draw_estimate_avg_ms: average('captureMs'), receive_to_draw_avg_ms: average('receiveMs'),
+    last_frame_age_ms: lastFrame ? milliseconds(performance.now() - lastFrame) : null,
+    video_fresh: freshVideo(), tailscale_path: $('network-path').value,
   });
 }
 
@@ -85,13 +295,14 @@ $('start').onclick = async () => {
   status('Configuro la Emeet 1…');
   try {
     const detail = await cameraMode(mode, {sunlight: true});
-    const url = new URL('/usb1/', origin);
-    url.port = '8443';
-    $('player-link').href = url.href;
+    $('player-link').href = mediaUrl('/usb1/').href;
     $('player-link').hidden = false;
-    player.src = url.href;
     player.hidden = false;
-    status(`Acquisizione richiesta: ${mode.size.replace('x', ' × ')} a ${mode.fps} fps. ${detail}`);
+    $('camera-status').textContent = detail;
+    logSettings('camera_config');
+    status('Apro il video WebRTC…');
+    watching = true;
+    connectMedia();
   } catch (error) {
     if (!activeMode) originalMode = undefined;
     status(error.message, true);
@@ -100,8 +311,10 @@ $('start').onclick = async () => {
   }
 };
 
-$('stop').onclick = async () => {
-  player.removeAttribute('src');
+$('close-video').onclick = async () => {
+  watching = false;
+  drive.stop('Radiocomando disabilitato · player chiuso');
+  closeMedia();
   player.hidden = true;
   $('player-link').hidden = true;
   setBusy(true);
@@ -109,6 +322,7 @@ $('stop').onclick = async () => {
   try {
     await cameraMode(originalMode, {expected: activeMode});
     originalMode = activeMode = undefined;
+    logSettings('camera_restored');
     status('Player chiuso. Risoluzione e frequenza iniziali ripristinate.');
   } catch (error) {
     status(error.message, true);
@@ -117,6 +331,33 @@ $('stop').onclick = async () => {
   }
 };
 
+let lastVideoReady = false;
+setInterval(() => {
+  const now = performance.now();
+  $('age').textContent = lastFrame ? `${Math.round(now - lastFrame)} ms fa` : '—';
+  if (media?.pc.connectionState === 'connected' && !player.paused && now - (lastFrame || media.connectedAt) > 5000) {
+    reconnectMedia(media, 'Non arrivano più fotogrammi.');
+  }
+  const ready = freshVideo();
+  if (ready !== lastVideoReady) {
+    lastVideoReady = ready;
+    if (watching && media) status(ready ? 'Video WebRTC attivo' : 'Video WebRTC in ritardo o in pausa', !ready);
+  }
+}, 100);
+let statsPending = false;
+setInterval(async () => {
+  if (!media || media.pc.connectionState !== 'connected' || statsPending) return;
+  statsPending = true;
+  try { await collectStats(media); }
+  catch { if (media) log('stats_error'); }
+  finally { statsPending = false; }
+}, 1000);
+player.addEventListener('pause', () => drive.refresh());
+window.addEventListener('pagehide', closeMedia);
+window.addEventListener('pageshow', connectMedia);
+
+logSettings('page_open');
+drive.connect();
 if (!origin) {
   $('start').disabled = true;
   status('Indirizzo HTTPS del Rover non configurato sull’HP.', true);
