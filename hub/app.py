@@ -193,6 +193,14 @@ def create_app():
     def autopilota():
         return send_file(HERE / "autopilota.html")
 
+    @app.get("/autopilota-video.js")
+    def autopilota_video():
+        return send_file(HERE / "autopilota-video.js")
+
+    @app.get("/autopilota-icon.jpg")
+    def autopilota_icon():
+        return send_file(HERE / "autopilota-icon.jpg")
+
     @app.post("/api/v1/devices/<device_id>/open")
     def open_rover(device_id):
         # A cross-origin form or navigation must not trigger a Rover startup.
