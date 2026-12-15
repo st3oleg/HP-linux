@@ -55,6 +55,24 @@
   </div>
   <p id="drive-status" role="status">Attendo video e radiocomando</p>
   <p class="info">Tieni premuto per muoverti. Premi Spazio o Esc per fermarti. In retro verifica lo spazio dietro il Rover.</p>
+  <h2>Storico diagnostico</h2>
+  <dl aria-label="Ping WebSocket">
+    <dt>Ping video</dt><dd id="video-rtt">—</dd>
+    <dt>Ping radiocomando</dt><dd id="control-rtt">—</dd>
+  </dl>
+  <div class="settings">
+    <label>Percorso Tailscale
+      <select id="network-path">
+        <option value="unknown">Non verificato</option>
+        <option value="direct">Diretto</option>
+        <option value="derp">Relay DERP</option>
+        <option value="peer-relay">Peer relay</option>
+      </select>
+    </label>
+    <button id="download-diagnostics" type="button">Scarica diagnostica JSON</button>
+    <button id="reset-diagnostics" type="button">Nuova misura</button>
+  </div>
+  <p class="info">La pagina registra le misure finché è aperta. Scarica il file prima di ricaricarla. «Nuova misura» azzera lo storico.</p>
 </main>
 <script src="/runtime-config.js"></script>
 <script src="/prova-video-ws.js"></script>
