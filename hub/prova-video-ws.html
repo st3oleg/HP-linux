@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prova video WS · Emeet 1</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.45 system-ui, sans-serif; background: #10191f; color: #eef4f6; }
+  main { max-width: 62rem; margin: auto; padding: 1rem; }
+  a { color: #9bd5ff; }
+  h1 { margin: .4rem 0 1rem; }
+  .video { background: #070d10; border: 1px solid #3c5159; border-radius: .6rem; overflow: hidden; }
+  canvas { display: block; width: 100%; max-height: 65vh; aspect-ratio: 16/9; object-fit: contain; }
+  .settings, .controls, dl { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1rem; }
+  .settings { margin: .8rem 0; }
+  dt, .info { color: #bacbd4; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  button, select { font: inherit; border: 1px solid #4b6877; background: #233947; color: inherit; border-radius: .4rem; padding: .5rem .7rem; }
+  button:disabled, select:disabled { opacity: .48; }
+  button:focus-visible, select:focus-visible { outline: 2px solid #a5e0ff; }
+  #stop { background: #a42626; font-weight: 800; }
+  .pad { display: grid; grid-template-columns: repeat(3, minmax(4rem, 1fr)); gap: .35rem; }
+  .pad button { touch-action: none; user-select: none; }
+  [data-warning] { color: #ffce91; }
+</style>
+<main>
+  <a href="/">Hub dispositivi</a>
+  <h1>Prova video WS · Emeet 1 anteriore</h1>
+  <div class="video"><canvas id="video" width="640" height="480" aria-label="Video della Emeet 1"></canvas></div>
+  <div class="settings">
+    <label>Risoluzione <select id="resolution" disabled></select></label>
+    <label>FPS richiesti <select id="fps"><option value="2">2</option><option value="4">4</option></select></label>
+    <button id="connect" type="button">Collega</button>
+  </div>
+  <p id="video-status" role="status">Video scollegato</p>
+  <dl aria-label="Misure video">
+    <dt>Risoluzione effettiva</dt><dd id="size">—</dd>
+    <dt>FPS visualizzati</dt><dd id="actual-fps">—</dd>
+    <dt>Ultimo JPEG</dt><dd id="quality">—</dd>
+    <dt>Traffico JPEG</dt><dd id="bandwidth">—</dd>
+    <dt>Richiesta al disegno</dt><dd id="frame-time">—</dd>
+    <dt>Ultimo aggiornamento</dt><dd id="age">—</dd>
+  </dl>
+  <div class="controls">
+    <div class="pad" aria-label="Radiocomando">
+      <button data-drive="q" disabled>Q · Ruota SX</button>
+      <button data-drive="w" disabled>W · Avanti</button>
+      <button data-drive="e" disabled>E · Ruota DX</button>
+      <button data-drive="a" disabled>A · Curva SX</button>
+      <button data-drive="s" disabled>S · Retro</button>
+      <button data-drive="d" disabled>D · Curva DX</button>
+    </div>
+    <button id="arm" type="button" disabled>Abilita radiocomando</button>
+    <button id="stop" type="button" disabled>STOP</button>
+  </div>
+  <p id="drive-status" role="status">Radiocomando disabilitato</p>
+  <p class="info">Tieni premuto per muoverti. Premi Spazio o Esc per fermarti. In retro verifica lo spazio dietro il Rover.</p>
+</main>
+<script src="/runtime-config.js"></script>
+<script src="/prova-video-ws.js"></script>
+</html>

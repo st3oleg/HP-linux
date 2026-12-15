@@ -104,6 +104,14 @@ def create_app():
     def dashboard():
         return send_file(HERE / "dashboard.html")
 
+    @app.get("/prova-video-ws.html")
+    def video_test():
+        return send_file(HERE / "prova-video-ws.html")
+
+    @app.get("/prova-video-ws.js")
+    def video_test_script():
+        return send_file(HERE / "prova-video-ws.js")
+
     @app.get("/dashboard-background.png")
     def dashboard_background():
         return send_file(HERE / "dashboard-background.png", mimetype="image/png")

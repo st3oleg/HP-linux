@@ -1,0 +1,295 @@
+'use strict';
+
+const $ = id => document.getElementById(id);
+const frameCanvas = $('video');
+const context = frameCanvas.getContext('2d');
+const resolution = $('resolution');
+const buttons = [...document.querySelectorAll('[data-drive]')];
+const held = new Map();
+const turns = {a: -1, d: 1};
+const steps = {w: 'w', s: 's', q: 'a', e: 'd'};
+const freshnessMs = 1000;
+const videoBytesPerSecond = 100_000;
+let video, control, frameTimer, requestTimeout;
+let lastFrame = 0;
+let frameRequested = 0;
+let selectedSize = '';
+let changingSize = false;
+let presenceSeen = 0;
+let armed = false;
+let turn = 0;
+let samples = [];
+
+function send(socket, value) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(value);
+}
+
+function sendControl(value) {
+  send(control, JSON.stringify(value));
+}
+
+function freshVideo() {
+  return Boolean(lastFrame && !changingSize && video?.readyState === WebSocket.OPEN &&
+    performance.now() - lastFrame < freshnessMs);
+}
+
+function ready() {
+  return freshVideo() && control?.readyState === WebSocket.OPEN &&
+    performance.now() - presenceSeen < 1200 && presenceSeen > 0;
+}
+
+function setVideoStatus(message, warning = false) {
+  $('video-status').textContent = message;
+  $('video-status').toggleAttribute('data-warning', warning);
+}
+
+function updateControls() {
+  $('arm').disabled = !armed && !ready();
+  $('arm').textContent = armed ? 'Disabilita radiocomando' : 'Abilita radiocomando';
+  $('stop').disabled = control?.readyState !== WebSocket.OPEN;
+  resolution.disabled = armed || changingSize || resolution.querySelectorAll('option:not(:disabled)').length < 2 ||
+    video?.readyState !== WebSocket.OPEN;
+  for (const button of buttons) button.disabled = !armed || !ready();
+}
+
+function stop(message, globalStop = false) {
+  const wasDriving = held.size > 0;
+  held.clear();
+  turn = 0;
+  if (globalStop || wasDriving || armed) sendControl({type: globalStop ? 'stop' : 'release'});
+  armed = false;
+  $('drive-status').textContent = message;
+  updateControls();
+}
+
+function clearFrame() {
+  lastFrame = 0;
+  samples = [];
+  context.clearRect(0, 0, frameCanvas.width, frameCanvas.height);
+  for (const id of ['size', 'actual-fps', 'quality', 'bandwidth', 'frame-time', 'age']) $(id).textContent = '—';
+}
+
+function queueFrame(delay = 0) {
+  clearTimeout(frameTimer);
+  if (changingSize || video?.readyState !== WebSocket.OPEN) return;
+  frameTimer = setTimeout(() => {
+    if (changingSize || video?.readyState !== WebSocket.OPEN) return;
+    frameRequested = performance.now();
+    video.send('frame');
+    requestTimeout = setTimeout(() => video.close(), 2500);
+  }, delay);
+}
+
+async function receiveVideo(socket, data) {
+  if (typeof data === 'string') {
+    const message = JSON.parse(data);
+    if (message.type === 'config') {
+      clearTimeout(requestTimeout);
+      selectedSize = message.resolution;
+      changingSize = false;
+      resolution.replaceChildren(...['640x480', '1920x1080'].map(size => {
+        const available = message.sizes.includes(size);
+        const option = new Option(size.replace('x', ' × ') + (available ? '' : ' · non rilevata'), size);
+        option.disabled = !available;
+        return option;
+      }));
+      resolution.value = selectedSize;
+      updateControls();
+      setVideoStatus(message.error ?? (message.sizes.length ? 'Attendo la Emeet 1…' : 'Emeet 1 non disponibile.'),
+        Boolean(message.error) || message.sizes.length === 0);
+      if (message.sizes.length) queueFrame(message.error ? 750 : 0);
+    } else if (message.type === 'frame_error') {
+      clearTimeout(requestTimeout);
+      clearFrame();
+      stop('Radiocomando disabilitato · video indisponibile');
+      setVideoStatus(message.error, true);
+      queueFrame(750);
+    }
+    return;
+  }
+
+  clearTimeout(requestTimeout);
+  if (changingSize) return;
+  const image = await createImageBitmap(data);
+  try {
+    if (socket !== video || socket.readyState !== WebSocket.OPEN || changingSize) return;
+    const size = `${image.width}x${image.height}`;
+    if (size !== selectedSize) {
+      clearFrame();
+      stop('Radiocomando disabilitato · risoluzione non confermata');
+      setVideoStatus(`La camera restituisce ${image.width} × ${image.height}. Attendo ${selectedSize}.`, true);
+      queueFrame(750);
+      return;
+    }
+    if (frameCanvas.width !== image.width || frameCanvas.height !== image.height) {
+      frameCanvas.width = image.width;
+      frameCanvas.height = image.height;
+    }
+    context.drawImage(image, 0, 0);
+    const now = performance.now();
+    const timely = now - frameRequested < freshnessMs;
+    if (timely) lastFrame = now;
+    else {
+      lastFrame = 0;
+      stop('Radiocomando disabilitato · video in ritardo');
+    }
+    samples.push({at: now, bytes: data.size});
+    samples = samples.filter(sample => now - sample.at < 3000);
+    const duration = (now - samples[0].at) / 1000;
+    const bytes = samples.slice(1).reduce((total, sample) => total + sample.bytes, 0);
+    $('size').textContent = `${image.width} × ${image.height}`;
+    $('actual-fps').textContent = duration ? ((samples.length - 1) / duration).toFixed(1) : '—';
+    $('quality').textContent = `${(data.size / 1000).toFixed(1)} KB`;
+    $('bandwidth').textContent = duration ? `${(bytes / duration / 1000).toFixed(1)} KB/s` : '—';
+    $('frame-time').textContent = `${Math.round(now - frameRequested)} ms`;
+    setVideoStatus(timely ? 'Video WebSocket attivo' : 'Video in ritardo', !timely);
+    updateControls();
+    const interval = 1000 * Math.max(1 / Number($('fps').value), data.size / videoBytesPerSecond);
+    queueFrame(Math.max(0, interval - (now - frameRequested)));
+  } finally {
+    image.close();
+  }
+}
+
+function connect() {
+  const origin = window.TERMINATOR_CONFIG?.roverHttpsOrigin;
+  if (!origin) {
+    setVideoStatus('Indirizzo HTTPS del Rover non configurato sull’HP.', true);
+    return;
+  }
+  stop('Radiocomando disabilitato');
+  video?.close();
+  control?.close();
+  clearTimeout(frameTimer);
+  clearTimeout(requestTimeout);
+  clearFrame();
+  changingSize = false;
+  presenceSeen = 0;
+  setVideoStatus('Collegamento alla Emeet 1…');
+  const url = new URL('/ws', origin);
+  url.protocol = 'wss:';
+  const videoSocket = new WebSocket(url, 'terminator-video-test-v1');
+  const driveSocket = new WebSocket(url, 'terminator-video-drive-v1');
+  video = videoSocket;
+  control = driveSocket;
+  videoSocket.onopen = () => {
+    if (videoSocket.protocol !== 'terminator-video-test-v1') videoSocket.close();
+  };
+  videoSocket.onmessage = event => {
+    if (videoSocket !== video) return;
+    receiveVideo(videoSocket, event.data).catch(() => videoSocket.close());
+  };
+  videoSocket.onclose = () => {
+    if (videoSocket !== video) return;
+    clearTimeout(frameTimer);
+    clearTimeout(requestTimeout);
+    clearFrame();
+    stop('Radiocomando disabilitato · video scollegato');
+    setVideoStatus('Video scollegato. Premi Collega per riprovare.', true);
+  };
+  driveSocket.onopen = () => {
+    if (driveSocket.protocol !== 'terminator-video-drive-v1') driveSocket.close();
+  };
+  driveSocket.onmessage = event => {
+    if (driveSocket !== control) return;
+    const message = JSON.parse(event.data);
+    if (message.type === 'gcs_presence') {
+      presenceSeen = performance.now();
+      sendControl({type: 'gcs_hold', challenge: message.challenge, held: armed && freshVideo() && held.size > 0});
+      updateControls();
+    } else if (message.type === 'drive_blocked' || (message.type === 'command_ack' && message.accepted === false)) {
+      stop(message.detail);
+    }
+  };
+  driveSocket.onclose = () => {
+    if (driveSocket === control) stop('Controllo scollegato. Premi Collega per riprovare.');
+  };
+}
+
+$('connect').onclick = connect;
+resolution.onchange = () => {
+  stop('Radiocomando disabilitato · cambio risoluzione');
+  changingSize = true;
+  clearTimeout(frameTimer);
+  clearTimeout(requestTimeout);
+  clearFrame();
+  updateControls();
+  setVideoStatus('Cambio risoluzione…');
+  send(video, resolution.value);
+  requestTimeout = setTimeout(() => video.close(), 8000);
+};
+$('arm').onclick = () => {
+  if (armed) stop('Radiocomando disabilitato');
+  else if (ready()) {
+    armed = true;
+    $('drive-status').textContent = 'Radiocomando abilitato';
+    updateControls();
+  }
+};
+$('stop').onclick = () => stop('STOP inviato al Rover', true);
+
+function updateTurn() {
+  const keys = new Set(held.values());
+  const direction = Number(keys.has('d')) - Number(keys.has('a'));
+  if (direction === turn) return;
+  turn = direction;
+  sendControl({type: 'motor_turn', direction});
+}
+
+function press(input, key) {
+  if (!armed || !ready() || document.hidden || !document.hasFocus() || held.has(input)) return;
+  held.set(input, key);
+  if (key in turns) updateTurn();
+  else {
+    sendControl({type: 'motor_step', cmd: steps[key], command_id: String(Date.now())});
+    if (turn) sendControl({type: 'motor_turn', direction: turn});
+  }
+}
+
+function release(input) {
+  if (!held.delete(input)) return;
+  updateTurn();
+  if (![...held.values()].some(key => key in steps)) sendControl({type: 'release'});
+}
+
+for (const button of buttons) {
+  button.onpointerdown = event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    press(event.pointerId, button.dataset.drive);
+  };
+  button.onpointerup = button.onpointercancel = button.onlostpointercapture = event => release(event.pointerId);
+}
+window.addEventListener('keydown', event => {
+  if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.code === 'Escape' || (event.code === 'Space' && !event.target.matches?.('select'))) {
+    if (event.code === 'Space' && event.target === $('arm')) return;
+    event.preventDefault();
+    if (!event.repeat) stop('STOP inviato al Rover', true);
+    return;
+  }
+  const key = event.key.toLowerCase();
+  if (event.target.matches?.('input, textarea, select, [contenteditable]') || !(key in steps || key in turns)) return;
+  event.preventDefault();
+  if (!event.repeat) press(event.code, key);
+});
+window.addEventListener('keyup', event => release(event.code));
+window.addEventListener('blur', () => stop('Radiocomando disabilitato · finestra senza focus'));
+window.addEventListener('pagehide', () => {
+  stop('Radiocomando disabilitato');
+  video?.close();
+  control?.close();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stop('Radiocomando disabilitato · scheda nascosta');
+});
+setInterval(() => {
+  if (lastFrame) {
+    $('age').textContent = `${Math.round(performance.now() - lastFrame)} ms fa`;
+    if (!freshVideo() && !$('video-status').hasAttribute('data-warning')) setVideoStatus('Video in ritardo', true);
+  }
+  if (armed && !ready()) stop('Radiocomando disabilitato · video o controllo in ritardo');
+  if (armed && ready() && turn) sendControl({type: 'motor_turn_keepalive', direction: turn});
+  updateControls();
+}, 100);
