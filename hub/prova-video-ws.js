@@ -5,6 +5,7 @@ const frameCanvas = $('video');
 const context = frameCanvas.getContext('2d');
 const resolution = $('resolution');
 const preset = $('preset');
+const fps = $('fps');
 const buttons = [...document.querySelectorAll('[data-drive]')];
 const held = new Map();
 const turns = {a: -1, d: 1};
@@ -19,6 +20,7 @@ let pageActive = true;
 let lastFrame = 0;
 let frameRequested = 0;
 let selectedSize = '';
+let captureFps = 4;
 let changingSize = false;
 let selectedPreset = 'sunlight';
 let changingPreset = false;
@@ -61,6 +63,7 @@ function updateControls() {
   resolution.disabled = held.size > 0 || changingSize || changingPreset || resolution.querySelectorAll('option:not(:disabled)').length < 2 ||
     video?.readyState !== WebSocket.OPEN;
   preset.disabled = held.size > 0 || changingSize || changingPreset || preset.options.length < 2 || video?.readyState !== WebSocket.OPEN;
+  fps.disabled = held.size > 0 || changingSize || changingPreset || !selectedSize || video?.readyState !== WebSocket.OPEN;
   for (const button of buttons) button.disabled = !driveReady;
 }
 
@@ -109,6 +112,9 @@ async function receiveVideo(socket, data) {
     if (message.type === 'config') {
       clearTimeout(requestTimeout);
       selectedSize = message.resolution;
+      captureFps = message.capture_fps ?? 4;
+      $('capture-fps').textContent = `${captureFps} fps`;
+      if (fps.value === '15' && captureFps !== 15) fps.value = '4';
       changingSize = false;
       resolution.replaceChildren(...['640x480', '1920x1080'].map(size => {
         const available = message.sizes.includes(size);
@@ -182,7 +188,9 @@ async function receiveVideo(socket, data) {
     $('frame-time').textContent = `${Math.round(now - frameRequested)} ms`;
     setVideoStatus(timely ? 'Video WebSocket attivo' : 'Video in ritardo', !timely);
     updateControls();
-    const interval = 1000 * Math.max(1 / Number($('fps').value), data.size / videoBytesPerSecond);
+    const targetFps = Number(fps.value);
+    const interval = 1000 * (targetFps === 15 ? 1 / targetFps :
+      Math.max(1 / targetFps, data.size / videoBytesPerSecond));
     queueFrame(Math.max(0, interval - (now - frameRequested)));
   } finally {
     image.close();
@@ -230,6 +238,7 @@ function connectVideo() {
     clearTimeout(frameTimer);
     clearTimeout(requestTimeout);
     clearFrame();
+    $('capture-fps').textContent = '—';
     stop('Radiocomando disabilitato · video scollegato');
     setVideoStatus('Video scollegato · riconnessione automatica…', true);
     if (pageActive) {
@@ -285,17 +294,21 @@ function connect() {
 }
 
 preset.onchange = changePreset;
-resolution.onchange = () => {
-  stop('Radiocomando disabilitato · cambio risoluzione');
+function changeMode() {
+  const requestedCaptureFps = fps.value === '15' ? 15 : 4;
+  if (resolution.value === selectedSize && requestedCaptureFps === captureFps) return;
+  stop('Radiocomando in attesa · cambio modalità video');
   changingSize = true;
   clearTimeout(frameTimer);
   clearTimeout(requestTimeout);
   clearFrame();
   updateControls();
-  setVideoStatus('Cambio risoluzione…');
-  send(video, resolution.value);
+  setVideoStatus('Cambio modalità video…');
+  send(video, `mode:${resolution.value}:${requestedCaptureFps}`);
   requestTimeout = setTimeout(() => video.close(), 8000);
-};
+}
+resolution.onchange = changeMode;
+fps.onchange = changeMode;
 $('stop').onclick = () => stop('STOP inviato al Rover', true);
 
 function updateTurn() {
