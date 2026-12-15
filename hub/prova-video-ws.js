@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 const frameCanvas = $('video');
 const context = frameCanvas.getContext('2d');
 const resolution = $('resolution');
+const preset = $('preset');
 const buttons = [...document.querySelectorAll('[data-drive]')];
 const held = new Map();
 const turns = {a: -1, d: 1};
@@ -15,6 +16,8 @@ let lastFrame = 0;
 let frameRequested = 0;
 let selectedSize = '';
 let changingSize = false;
+let selectedPreset = 'sunlight';
+let changingPreset = false;
 let presenceSeen = 0;
 let armed = false;
 let turn = 0;
@@ -29,7 +32,7 @@ function sendControl(value) {
 }
 
 function freshVideo() {
-  return Boolean(lastFrame && !changingSize && video?.readyState === WebSocket.OPEN &&
+  return Boolean(lastFrame && !changingSize && !changingPreset && video?.readyState === WebSocket.OPEN &&
     performance.now() - lastFrame < freshnessMs);
 }
 
@@ -47,8 +50,9 @@ function updateControls() {
   $('arm').disabled = !armed && !ready();
   $('arm').textContent = armed ? 'Disabilita radiocomando' : 'Abilita radiocomando';
   $('stop').disabled = control?.readyState !== WebSocket.OPEN;
-  resolution.disabled = armed || changingSize || resolution.querySelectorAll('option:not(:disabled)').length < 2 ||
+  resolution.disabled = armed || changingSize || changingPreset || resolution.querySelectorAll('option:not(:disabled)').length < 2 ||
     video?.readyState !== WebSocket.OPEN;
+  preset.disabled = armed || changingSize || changingPreset || preset.options.length < 2 || video?.readyState !== WebSocket.OPEN;
   for (const button of buttons) button.disabled = !armed || !ready();
 }
 
@@ -71,13 +75,25 @@ function clearFrame() {
 
 function queueFrame(delay = 0) {
   clearTimeout(frameTimer);
-  if (changingSize || video?.readyState !== WebSocket.OPEN) return;
+  if (changingSize || changingPreset || video?.readyState !== WebSocket.OPEN) return;
   frameTimer = setTimeout(() => {
-    if (changingSize || video?.readyState !== WebSocket.OPEN) return;
+    if (changingSize || changingPreset || video?.readyState !== WebSocket.OPEN) return;
     frameRequested = performance.now();
     video.send('frame');
     requestTimeout = setTimeout(() => video.close(), 2500);
   }, delay);
+}
+
+function changePreset() {
+  changingPreset = true;
+  selectedPreset = preset.value;
+  clearTimeout(frameTimer);
+  clearTimeout(requestTimeout);
+  clearFrame();
+  $('preset-status').textContent = `Applico ${preset.selectedOptions[0].text} alla Emeet 1…`;
+  updateControls();
+  send(video, `preset:${selectedPreset}`);
+  requestTimeout = setTimeout(() => video.close(), 15000);
 }
 
 async function receiveVideo(socket, data) {
@@ -94,11 +110,24 @@ async function receiveVideo(socket, data) {
         return option;
       }));
       resolution.value = selectedSize;
+      if (message.presets) {
+        preset.replaceChildren(...Object.entries(message.presets).map(([key, label]) => new Option(label, key)));
+        preset.value = selectedPreset;
+      }
       updateControls();
       setVideoStatus(message.error ?? (message.sizes.length ? 'Attendo la Emeet 1…' : 'Emeet 1 non disponibile.'),
         Boolean(message.error) || message.sizes.length === 0);
-      if (message.sizes.length) queueFrame(message.error ? 750 : 0);
+      if (message.sizes.length && preset.value) changePreset();
+      else if (message.sizes.length) queueFrame(message.error ? 750 : 0);
+    } else if (message.type === 'preset_result') {
+      clearTimeout(requestTimeout);
+      changingPreset = false;
+      $('preset-status').textContent = message.detail;
+      $('preset-status').toggleAttribute('data-warning', !message.ok);
+      updateControls();
+      queueFrame(300);
     } else if (message.type === 'frame_error') {
+      if (changingSize || changingPreset) return;
       clearTimeout(requestTimeout);
       clearFrame();
       stop('Radiocomando disabilitato · video indisponibile');
@@ -108,11 +137,11 @@ async function receiveVideo(socket, data) {
     return;
   }
 
+  if (changingSize || changingPreset) return;
   clearTimeout(requestTimeout);
-  if (changingSize) return;
   const image = await createImageBitmap(data);
   try {
-    if (socket !== video || socket.readyState !== WebSocket.OPEN || changingSize) return;
+    if (socket !== video || socket.readyState !== WebSocket.OPEN || changingSize || changingPreset) return;
     const size = `${image.width}x${image.height}`;
     if (size !== selectedSize) {
       clearFrame();
@@ -164,6 +193,10 @@ function connect() {
   clearTimeout(requestTimeout);
   clearFrame();
   changingSize = false;
+  changingPreset = false;
+  preset.replaceChildren();
+  $('preset-status').textContent = '';
+  $('preset-status').removeAttribute('data-warning');
   presenceSeen = 0;
   setVideoStatus('Collegamento alla Emeet 1…');
   const url = new URL('/ws', origin);
@@ -207,6 +240,7 @@ function connect() {
 }
 
 $('connect').onclick = connect;
+preset.onchange = changePreset;
 resolution.onchange = () => {
   stop('Radiocomando disabilitato · cambio risoluzione');
   changingSize = true;
