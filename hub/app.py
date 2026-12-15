@@ -112,6 +112,14 @@ def create_app():
     def video_test_script():
         return send_file(HERE / "prova-video-ws.js")
 
+    @app.get("/prova-video-webrtc.html")
+    def webrtc_test():
+        return send_file(HERE / "prova-video-webrtc.html")
+
+    @app.get("/prova-video-webrtc.js")
+    def webrtc_test_script():
+        return send_file(HERE / "prova-video-webrtc.js")
+
     @app.get("/dashboard-background.png")
     def dashboard_background():
         return send_file(HERE / "dashboard-background.png", mimetype="image/png")

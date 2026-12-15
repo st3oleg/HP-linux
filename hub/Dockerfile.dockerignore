@@ -17,6 +17,8 @@
 !hub/replay-control-worker.js
 !hub/prova-video-ws.html
 !hub/prova-video-ws.js
+!hub/prova-video-webrtc.html
+!hub/prova-video-webrtc.js
 !hub/replay-lap-area.js
 !hub/guidance-view.js
 !hub/guidance-chassis.json

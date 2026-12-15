@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prova video WebRTC · Emeet 1</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #10191f; color: #eef4f6; }
+  main { max-width: 62rem; margin: auto; padding: 1rem; }
+  a { color: #9bd5ff; }
+  h1 { margin: .4rem 0 1rem; }
+  .settings { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1rem; }
+  button, select { font: inherit; border: 1px solid #4b6877; background: #233947; color: inherit; border-radius: .4rem; padding: .5rem .7rem; }
+  button:disabled, select:disabled { opacity: .48; }
+  button:focus-visible, select:focus-visible { outline: 2px solid #a5e0ff; }
+  iframe { display: block; width: 100%; aspect-ratio: 16/9; border: 1px solid #3c5159; border-radius: .6rem; background: #070d10; }
+  [hidden] { display: none !important; }
+  .info { color: #bacbd4; }
+  [data-warning] { color: #ffce91; }
+</style>
+<main>
+  <a href="/">Hub dispositivi</a>
+  <h1>Prova video WebRTC · Emeet 1 anteriore</h1>
+  <div class="settings">
+    <label>Risoluzione <select id="resolution"><option value="640x480">640 × 480</option><option value="1920x1080">1920 × 1080</option></select></label>
+    <label>Acquisizione <select id="fps"><option value="15">15 fps</option><option value="30" selected>30 fps</option></select></label>
+    <button id="start" type="button">Avvia prova</button>
+    <button id="stop" type="button" disabled>Chiudi e ripristina acquisizione</button>
+    <a id="player-link" hidden target="_blank" rel="noopener">Apri il player del Rover</a>
+  </div>
+  <p id="status" role="status">Avvia la prova a Rover fermo, dopo aver chiuso gli altri video.</p>
+  <iframe id="player" hidden title="Video WebRTC della Emeet 1" allow="autoplay; fullscreen"></iframe>
+  <p class="info">Player MediaMTX con video H.264. La prova applica Sole forte alla Emeet 1 e riusa la sua acquisizione. Il cambio di risoluzione o frequenza interessa anche le altre viste della camera.</p>
+</main>
+<script src="/runtime-config.js"></script>
+<script src="/prova-video-webrtc.js"></script>
+</html>
