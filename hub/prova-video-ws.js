@@ -23,7 +23,7 @@ let changingSize = false;
 let selectedPreset = 'sunlight';
 let changingPreset = false;
 let presenceSeen = 0;
-let armed = false;
+let lastDriveReady = null;
 let turn = 0;
 let samples = [];
 
@@ -41,7 +41,8 @@ function freshVideo() {
 }
 
 function ready() {
-  return freshVideo() && control?.readyState === WebSocket.OPEN &&
+  return pageActive && !document.hidden && document.hasFocus() &&
+    freshVideo() && control?.readyState === WebSocket.OPEN &&
     performance.now() - presenceSeen < 1200 && presenceSeen > 0;
 }
 
@@ -51,23 +52,25 @@ function setVideoStatus(message, warning = false) {
 }
 
 function updateControls() {
-  $('arm').disabled = !armed && !ready();
-  $('arm').textContent = armed ? 'Disabilita radiocomando' : 'Abilita radiocomando';
+  const driveReady = ready();
+  if (driveReady !== lastDriveReady) {
+    lastDriveReady = driveReady;
+    $('drive-status').textContent = driveReady ? 'Radiocomando pronto' : 'Radiocomando in attesa di video e controllo aggiornati';
+  }
   $('stop').disabled = control?.readyState !== WebSocket.OPEN;
-  resolution.disabled = armed || changingSize || changingPreset || resolution.querySelectorAll('option:not(:disabled)').length < 2 ||
+  resolution.disabled = held.size > 0 || changingSize || changingPreset || resolution.querySelectorAll('option:not(:disabled)').length < 2 ||
     video?.readyState !== WebSocket.OPEN;
-  preset.disabled = armed || changingSize || changingPreset || preset.options.length < 2 || video?.readyState !== WebSocket.OPEN;
-  for (const button of buttons) button.disabled = !armed || !ready();
+  preset.disabled = held.size > 0 || changingSize || changingPreset || preset.options.length < 2 || video?.readyState !== WebSocket.OPEN;
+  for (const button of buttons) button.disabled = !driveReady;
 }
 
 function stop(message, globalStop = false) {
   const wasDriving = held.size > 0;
   held.clear();
   turn = 0;
-  if (globalStop || wasDriving || armed) sendControl({type: globalStop ? 'stop' : 'release'});
-  armed = false;
-  $('drive-status').textContent = message;
+  if (globalStop || wasDriving) sendControl({type: globalStop ? 'stop' : 'release'});
   updateControls();
+  $('drive-status').textContent = message;
 }
 
 function clearFrame() {
@@ -162,6 +165,7 @@ async function receiveVideo(socket, data) {
     const now = performance.now();
     videoRetryMs = 500;
     const timely = now - frameRequested < freshnessMs;
+    if (held.size && !ready()) stop('Radiocomando in attesa di video e controllo aggiornati');
     if (timely) lastFrame = now;
     else {
       lastFrame = 0;
@@ -254,9 +258,9 @@ function connectControl() {
       clearTimeout(controlTimeout);
       controlTimeout = setTimeout(() => driveSocket.close(), 3000);
       controlRetryMs = 500;
-      if (!presenceSeen) $('drive-status').textContent = 'Radiocomando collegato · trazione disabilitata';
+      if (held.size && !ready()) stop('Radiocomando in attesa di video e controllo aggiornati');
       presenceSeen = performance.now();
-      sendControl({type: 'gcs_hold', challenge: message.challenge, held: armed && freshVideo() && held.size > 0});
+      sendControl({type: 'gcs_hold', challenge: message.challenge, held: ready() && held.size > 0});
       updateControls();
     } else if (message.type === 'drive_blocked' || (message.type === 'command_ack' && message.accepted === false)) {
       stop(message.detail);
@@ -292,14 +296,6 @@ resolution.onchange = () => {
   send(video, resolution.value);
   requestTimeout = setTimeout(() => video.close(), 8000);
 };
-$('arm').onclick = () => {
-  if (armed) stop('Radiocomando disabilitato');
-  else if (ready()) {
-    armed = true;
-    $('drive-status').textContent = 'Radiocomando abilitato';
-    updateControls();
-  }
-};
 $('stop').onclick = () => stop('STOP inviato al Rover', true);
 
 function updateTurn() {
@@ -311,8 +307,10 @@ function updateTurn() {
 }
 
 function press(input, key) {
-  if (!armed || !ready() || document.hidden || !document.hasFocus() || held.has(input)) return;
+  if (!ready() || held.has(input)) return;
   held.set(input, key);
+  $('drive-status').textContent = 'Radiocomando pronto';
+  updateControls();
   if (key in turns) updateTurn();
   else {
     sendControl({type: 'motor_step', cmd: steps[key], command_id: String(Date.now())});
@@ -324,6 +322,7 @@ function release(input) {
   if (!held.delete(input)) return;
   updateTurn();
   if (![...held.values()].some(key => key in steps)) sendControl({type: 'release'});
+  updateControls();
 }
 
 for (const button of buttons) {
@@ -338,7 +337,6 @@ for (const button of buttons) {
 window.addEventListener('keydown', event => {
   if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
   if (event.code === 'Escape' || (event.code === 'Space' && !event.target.matches?.('select'))) {
-    if (event.code === 'Space' && event.target === $('arm')) return;
     event.preventDefault();
     if (!event.repeat) stop('STOP inviato al Rover', true);
     return;
@@ -377,8 +375,8 @@ setInterval(() => {
     $('age').textContent = `${Math.round(performance.now() - lastFrame)} ms fa`;
     if (!freshVideo() && !$('video-status').hasAttribute('data-warning')) setVideoStatus('Video in ritardo', true);
   }
-  if (armed && !ready()) stop('Radiocomando disabilitato · video o controllo in ritardo');
-  if (armed && ready() && turn) sendControl({type: 'motor_turn_keepalive', direction: turn});
+  if (held.size && !ready()) stop('Radiocomando in attesa di video e controllo aggiornati');
+  if (ready() && turn) sendControl({type: 'motor_turn_keepalive', direction: turn});
   updateControls();
 }, 100);
 
