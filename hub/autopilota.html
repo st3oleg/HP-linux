@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Plancia · Terminator</title>
+    <title>Autopilota · Terminator</title>
    
     <script src="runtime-config.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
@@ -116,58 +116,18 @@
             transition: transform 0.1s ease-out;
             transform-origin: center center;
         }
-
-        [hidden] { display: none !important; }
-        body:not(.detailed) .detail-only { display: none !important; }
-        .hud-glass { background-color: rgb(12 22 34 / 67%); backdrop-filter: blur(42px) saturate(.7); }
-        .rover-header { position: absolute; z-index: 40; inset: 0 0 auto; display: flex; flex-wrap: wrap;
-            align-items: center; gap: .45rem .7rem; padding: .45rem .65rem; }
-        .rover-header nav, .rover-header-end, .record-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-        .rover-header-end { margin-left: auto; font-size: .75rem; }
-        .rover-header a, .rover-header input, .rover-header select, .record-toolbar button, .camera-dock select {
-            background: #192635; color: #f5f8fc; border: 1px solid #718398; border-radius: .4rem; padding: .25rem .4rem;
-        }
-        .rover-header a:hover, .record-toolbar button:enabled:hover { background: #304558; }
-        .record-toolbar { font-size: .73rem; }
-        .record-toolbar input { width: 7rem; }
-        .record-toolbar button { white-space: nowrap; }
-        .record-toolbar button:disabled { opacity: .53; }
-        .record-status { font-size: .65rem; max-width: 20rem; }
-        .rover-attitude { position: absolute; top: var(--hud-top, 58px); left: 50%; transform: translateX(-50%);
-            z-index: 30; display: flex; gap: .35rem; align-items: flex-start; }
-        .compass-ticks { position: absolute; inset: 0; overflow: hidden; }
-        .compass-tick { position: absolute; bottom: 2px; width: 1px; height: 5px; background: #a4bfce; }
-        .compass-tick.major { height: 9px; }
-        .compass-tick.cardinal { height: 12px; background: #93ebd5; }
-        .compass-tick span { position: absolute; bottom: calc(100% + 2px); transform: translateX(-50%);
-            font-size: 10px; white-space: nowrap; }
-        .motor-dock { position: absolute; z-index: 30; left: .65rem; bottom: 3.2rem; width: clamp(10rem, 17vw, 15rem); }
-        .motor-dock .dpad-btn { min-height: 1.65rem; font-size: .75rem; }
-        .motor-dock .pad-stop { background: #ae2130; border-color: #f7a7ae; }
-        .camera-dock { position: absolute; z-index: 30; top: var(--hud-top, 58px); right: .65rem; width: clamp(10rem, 16vw, 14rem);
-            max-height: 48dvh; display: flex; flex-direction: column; padding: .45rem; border-radius: .65rem; font-size: .75rem; }
-        #cams-sidebar { min-height: 0; overflow-y: auto; }
-        .camera-preview { display: grid; gap: .15rem; text-align: left; width: 100%; padding: .2rem; flex-shrink: 0;
-            border: 1px solid #718398; background: #182637; border-radius: .35rem; }
-        .camera-thumbnail { display: block; position: relative; height: clamp(2.6rem, 10dvh, 5.4rem); background: #0c1520; overflow: hidden; }
-        .camera-thumbnail video, #fpv-video video { display: block; width: 100%; height: 100%; object-fit: contain; }
-        .camera-status { position: absolute; left: 0; right: 0; bottom: 0; padding: .2rem; background: #111b27; font-size: .65rem; }
-        .camera-setting { display: flex; align-items: center; justify-content: space-between; gap: .25rem; margin-top: .25rem; }
-        .map-dock { position: absolute; z-index: 31; right: .65rem; bottom: .65rem; width: clamp(10.5rem, 19vw, 17rem); }
-        .map-dock.expanded { width: min(28rem, 52vw); }
-        #map-panel { height: clamp(8rem, 22dvh, 13rem); }
-        .map-dock.expanded #map-panel { height: min(39dvh, 20rem); }
-        #map-panel button { border-radius: .25rem; background: #233446; padding-inline: .25rem; }
-        #cam-active-name { overflow-wrap: anywhere; }
-        #fpv-video { background: #111923; }
     </style>
 </head>
 <body class="text-slate-100 h-screen w-screen overflow-hidden select-none relative bg-black" onclick="unfocusInputs(event)">
 
     <!-- SFONDO STREAMING VIDEO PRINCIPALE -->
     <div class="absolute inset-0 z-0 flex items-center justify-center bg-black">
-        <div id="fpv-video" class="absolute inset-0"></div>
-        <p id="video-placeholder" role="status" class="relative rounded bg-slate-950/90 p-3 text-sm">Connessione video in corso…</p>
+        <img id="fpv-video" src="" alt="Camera Stream" class="w-full h-full object-contain aspect-video hidden" onerror="onStreamError()" />
+        <div id="video-placeholder" class="text-center p-6 flex flex-col items-center gap-2">
+            <span class="text-4xl animate-pulse">🤖</span>
+            <div class="font-bold text-slate-300 text-sm">POSTAZIONE TERMINATOR FPV</div>
+            <p class="text-xs text-slate-500 font-mono">Connessione video in corso...</p>
+        </div>
     </div>
 
     <!-- MIRINO CENTRALE OTTICO -->
@@ -180,10 +140,10 @@
     </div>
 
     <!-- HUD SUPERIORE: BUSSOLA A NASTRO & ORIZZONTE ARTIFICIALE GYRO -->
-    <div class="rover-attitude" aria-label="Bussola e giroscopio">
+    <div class="absolute top-2 left-1/2 transform -translate-x-1/2 z-30 flex items-start gap-2.5 pointer-events-auto">
         <div class="flex flex-col items-center">
             <div class="relative w-72 md:w-80 h-8 compass-mask bg-slate-950/80 backdrop-blur-md border-b border-sky-500/40 rounded-b-xl flex items-center justify-center overflow-hidden">
-                <div id="compass-tape" style="visibility: hidden" class="compass-ticks" aria-hidden="true"></div>
+                <div id="compass-tape" style="visibility: hidden" class="flex shrink-0 text-xs font-mono font-bold text-sky-300 transition-transform duration-75" aria-hidden="true"></div>
                 <div class="absolute w-0.5 h-full bg-red-500"></div>
             </div>
             <div class="text-[11px] font-mono font-black text-sky-400 mt-1 bg-slate-950/85 px-2.5 py-0.5 rounded-md border border-slate-800 flex items-center gap-2 shadow-lg">
@@ -191,7 +151,7 @@
                 <span class="text-slate-600">|</span>
                 <span id="mode-badge" class="text-emerald-400 font-bold uppercase">MANUAL</span>
                 <span class="text-slate-600">|</span>
-            <span id="cam-active-name" class="text-amber-400 font-bold text-[10px]">Anteriore</span>
+                <span id="cam-active-name" class="text-amber-400 font-bold text-[10px]">USB 1</span>
             </div>
         </div>
 
@@ -205,11 +165,11 @@
             </div>
             <div class="flex flex-col justify-center gap-0.5 text-[10px]">
                 <div class="flex justify-between gap-2">
-                    <span class="text-slate-400 font-bold"><span class="detail-only">Rollio</span></span>
+                    <span class="text-slate-400 font-bold">ROLL:</span>
                     <b id="gyro-roll" class="text-sky-300">+0.0°</b>
                 </div>
                 <div class="flex justify-between gap-2">
-                    <span class="text-slate-400 font-bold"><span class="detail-only">Beccheggio</span></span>
+                    <span class="text-slate-400 font-bold">PITCH:</span>
                     <b id="gyro-pitch" class="text-sky-300">+0.0°</b>
                 </div>
                 <div id="gyro-status-badge" class="text-[8px] font-black tracking-wider text-emerald-400 uppercase">
@@ -219,30 +179,49 @@
         </div>
     </div>
 
-    <header class="rover-header hud-glass">
-        <img id="rover-brand" width="38" height="38" src="./autopilota-icon.jpg" alt="Terminator">
-        <nav aria-label="Navigazione della plancia">
-            <a id="map-link" href="index.html" title="Torna alla Mappa Live">Mappa Live</a>
-            <a href="riproduzione.html" title="Apri la riproduzione delle tracce">Riproduzione</a>
-        </nav>
-        <section class="record-toolbar" aria-label="Registrazione filare">
-            <strong>REC</strong>
-            <input id="rec-mission-name" type="text" value="Filare_1" aria-label="Nome traccia" title="Nome della traccia da salvare">
-            <button id="btn-rec" type="button" onclick="toggleRecord()" title="Registra la traccia GPS del filare"><span id="rec-btn-text">Traccia</span></button>
-            <button id="btn-rec-capture" type="button" onclick="toggleRecord(true)" title="Registra GPS, video e LiDAR" disabled>Video + LiDAR</button>
-            <button id="btn-save-recording" type="button" onclick="stopRecord()" title="Termina e salva la registrazione">Salva</button>
-            <span class="detail-only" title="Punti GPS della registrazione e stato del fix"><b id="rec-pts-count">0</b> pt · <b id="rec-fix-stat">NO FIX</b></span>
-            <span id="rec-capture-status" class="record-status" hidden role="status"></span>
-        </section>
-        <div class="rover-header-end">
-            <span id="conn-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-yellow-400"></span>
-            <span id="conn-status" role="status">Avvio…</span>
-            <span id="traction-status" role="status">Attendo il Rover</span>
-            <select id="display-mode" aria-label="Modalità della plancia" title="Mostra o nasconde le descrizioni dei comandi">
-                <option value="minimal">Minimale</option><option value="detailed">Dettagliata</option>
-            </select>
+    <!-- BARRA DI STATO SUPERIORE SINISTRA -->
+    <div class="absolute top-3 left-3 z-30 flex items-center gap-2">
+        <div class="hud-glass p-2 rounded-2xl flex items-center gap-2.5 text-xs font-mono">
+            <a id="map-link" href="index.html" class="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-slate-300 hover:text-white transition flex items-center gap-1 text-[10px] font-bold" title="Torna all'Hub Mappa Live">
+                ◀ Mappa Live
+            </a>
+            <a href="riproduzione.html" class="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-sky-300 hover:text-white transition text-[10px] font-bold" title="Verifica traccia e geofence">Riproduzione</a>
+            <div class="h-4 w-[1px] bg-slate-700"></div>
+            <div class="flex items-center gap-1.5">
+                <span id="conn-dot" class="w-2 h-2 rounded-full bg-yellow-400 animate-pulse"></span>
+                <span id="conn-status" class="text-[10px] font-bold text-yellow-400">AVVIO...</span>
+            </div>
         </div>
-    </header>
+    </div>
+
+    <!-- REGISTRAZIONE TRACCIA GPS FILARE -->
+    <div class="absolute left-3 top-16 z-30 w-80 hud-glass p-3 rounded-2xl flex flex-col gap-2.5 font-mono text-xs">
+        <div class="flex justify-between items-center border-b border-slate-700/80 pb-1.5">
+            <span class="font-bold text-sky-400 flex items-center gap-1.5">
+                <span>🌱</span> <span>REGISTRA TRACCIA FILARE</span>
+            </span>
+            <span class="text-[9px] text-emerald-400">Step: 25 cm</span>
+        </div>
+
+        <input id="rec-mission-name" type="text" value="Filare_1" class="bg-slate-900 border border-slate-700 px-2 py-1 rounded text-white text-xs w-full focus:outline-none focus:border-sky-500" onclick="event.stopPropagation()">
+       
+        <div class="grid grid-cols-3 gap-1.5">
+            <button id="btn-rec" onclick="toggleRecord()" class="py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded font-bold transition flex items-center justify-center gap-1 active:scale-95">
+                <span>●</span> <span id="rec-btn-text">REC FILARE</span>
+            </button>
+            <button id="btn-rec-capture" onclick="toggleRecord(true)" disabled class="py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded font-bold disabled:opacity-60">
+                ● REC FILARE + VIDEO + LiDAR
+            </button>
+            <button id="btn-save-recording" onclick="stopRecord()" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded font-bold transition active:scale-95">
+                ■ SALVA TRACCIA
+            </button>
+        </div>
+        <p id="rec-capture-status" hidden role="status" class="text-[9px] text-slate-300"></p>
+        <div class="text-[9px] text-slate-400 flex justify-between">
+            <span>Punti salvati: <b id="rec-pts-count" class="text-white">0</b></span>
+            <span>Fix: <b id="rec-fix-stat" class="text-slate-300">NO FIX</b></span>
+        </div>
+    </div>
 
     <div id="record-save-toast" role="status" aria-live="polite" class="hidden fixed z-50 bottom-5 left-1/2 -translate-x-1/2 w-[min(92vw,34rem)] hud-glass border border-emerald-500/50 rounded-xl p-3 shadow-2xl font-mono">
         <div class="flex items-start justify-between gap-3">
@@ -256,15 +235,15 @@
     </div>
 
     <!-- PANNELLO MOTORI MDDS30 & D-PAD (IN BASSO A SINISTRA) -->
-    <div class="motor-dock font-mono">
-        <div class="hud-glass p-2 rounded-xl flex flex-col gap-2">
+    <div class="absolute bottom-16 left-4 z-30 flex flex-col gap-2 font-mono">
+        <div class="hud-glass p-3 rounded-2xl w-80 shadow-2xl flex flex-col gap-2 border border-sky-500/30">
             <div class="flex justify-between items-center border-b border-slate-700/80 pb-1.5 text-xs">
                 <span class="font-bold text-sky-400 flex items-center gap-1.5">
                     <span>⚡</span> <span>POTENZA MOTORI</span>
                 </span>
-                <span class="detail-only items-center gap-2">
+                <span class="flex items-center gap-2">
                     <span class="text-[10px] text-slate-400" title="Età della telemetria WebSocket ricevuta dal robot">PING: <b id="ping-text" class="text-emerald-400">--</b> ms</span>
-                    <span id="motor-state-badge" class="px-2 py-0.5 rounded text-[10px] font-black bg-slate-800 text-slate-400 border border-slate-700">Fermo</span>
+                    <span id="motor-state-badge" class="px-2 py-0.5 rounded text-[10px] font-black bg-slate-800 text-slate-400 border border-slate-700">STOP</span>
                 </span>
             </div>
 
@@ -273,7 +252,7 @@
             <!-- Motore SX -->
             <div class="flex flex-col gap-1 text-[11px]">
                 <div class="flex justify-between font-bold">
-                    <span class="text-slate-300" title="GPIO22 · pin fisico 15">PWM SX</span>
+                    <span class="text-slate-300" title="GPIO 23">PWM SX</span>
                     <span id="pwr-sx-text" class="text-sky-300">+0%</span>
                 </div>
                 <div class="w-full bg-slate-900 h-2 rounded-full overflow-hidden flex">
@@ -286,7 +265,7 @@
             <!-- Motore DX -->
             <div class="flex flex-col gap-1 text-[11px]">
                 <div class="flex justify-between font-bold">
-                    <span class="text-slate-300" title="GPIO19 · pin fisico 35">PWM DX</span>
+                    <span class="text-slate-300" title="GPIO 19">PWM DX</span>
                     <span id="pwr-dx-text" class="text-sky-300">+0%</span>
                 </div>
                 <div class="w-full bg-slate-900 h-2 rounded-full overflow-hidden flex">
@@ -297,7 +276,7 @@
             </div>
 
             <!-- Trim differenziale persistente. Le barre mostrano l'uscita dopo il trim. -->
-            <div class="detail-only border-t border-slate-800 pt-1.5 mt-1 flex flex-col gap-1">
+            <div class="border-t border-slate-800 pt-1.5 mt-1 flex flex-col gap-1">
                 <div class="flex justify-between items-center text-[10px]">
                     <label for="motor-trim-slider" class="font-bold text-slate-300">TRIM DIFFERENZIALE</label>
                     <span id="motor-trim-value" class="font-bold text-amber-300">0%</span>
@@ -312,19 +291,19 @@
             </div>
 
             <!-- D-Pad Pulsanti Touch / Click -->
-            <div class="grid grid-cols-3 gap-1 pt-1" aria-label="Comandi motori">
-                <button data-motor-step="1" type="button" class="dpad-btn" title="Gradino motore sinistro">1</button>
-                <button onclick="triggerStop()" type="button" class="dpad-btn pad-stop" title="Arresta entrambi i motori. Scorciatoia: Spazio.">STOP</button>
-                <button data-motor-step="2" type="button" class="dpad-btn" title="Gradino motore destro">2</button>
-                <button data-motor-step="q" type="button" class="dpad-btn" title="Rotazione a sinistra a gradini">Q</button>
-                <button data-motor-step="w" type="button" class="dpad-btn" title="Gradino in avanti">W</button>
-                <button data-motor-step="e" type="button" class="dpad-btn" title="Rotazione a destra a gradini">E</button>
-                <button data-motor-turn="-1" type="button" class="dpad-btn" title="Tieni premuto per la curva dolce a sinistra">A</button>
-                <button data-motor-step="s" type="button" class="dpad-btn" title="Gradino in retromarcia">S</button>
-                <button data-motor-turn="1" type="button" class="dpad-btn" title="Tieni premuto per la curva dolce a destra">D</button>
+            <div class="grid grid-cols-3 gap-1.5 pt-1 mt-1 border-t border-slate-800">
+                <button data-motor-step="1" type="button" class="dpad-btn py-1 text-[10px] text-sky-300">1: SX</button>
+                <button data-motor-step="w" type="button" class="dpad-btn py-2 text-xs">▲ W</button>
+                <button data-motor-step="2" type="button" class="dpad-btn py-1 text-[10px] text-sky-300">2: DX</button>
+                <button data-motor-step="q" type="button" class="dpad-btn py-2 text-xs">◄ Q</button>
+                <button onclick="triggerStop()" class="dpad-btn py-2 text-xs bg-red-600 hover:bg-red-500 border-red-400 text-white font-black shadow-lg">STOP</button>
+                <button data-motor-step="e" type="button" class="dpad-btn py-2 text-xs">► E</button>
+                <button data-motor-turn="-1" type="button" class="dpad-btn touch-none py-2 text-xs" aria-label="A: curva dolce a sinistra">◄ A</button>
+                <button data-motor-step="s" type="button" class="dpad-btn py-2 text-xs">▼ S</button>
+                <button data-motor-turn="1" type="button" class="dpad-btn touch-none py-2 text-xs" aria-label="D: curva dolce a destra">► D</button>
             </div>
-            <div class="detail-only text-[9px] text-slate-300 text-center"><b>W/Q/S/E</b> e <b>1/2</b> a gradini · Tieni <b>A/D</b> per la curva dolce · <b>SPAZIO</b> ferma subito</div>
-            <div class="detail-only border-t border-slate-800 pt-1 text-center font-mono">
+            <div class="text-[9px] text-slate-400 text-center"><b>W/Q/S/E</b> e <b>1/2</b> a gradini · Tieni <b>A/D</b> per la curva dolce · <b>SPAZIO</b> ferma subito</div>
+            <div class="border-t border-slate-800 pt-1 text-center font-mono">
                 <div class="flex justify-between text-[9px]">
                     <span class="text-slate-400">INPUT → ROVER (STIMA):</span>
                     <b id="command-latency" class="text-sky-300">IN ATTESA</b>
@@ -334,45 +313,44 @@
         </div>
     </div>
 
-    <aside class="camera-dock hud-glass" aria-label="Camere secondarie e impostazioni video">
-        <div class="flex justify-between gap-1"><strong>Camere</strong><small>2 FPS</small></div>
-        <div id="cams-sidebar" class="flex flex-col gap-1"></div>
-        <label class="camera-setting" title="Preset di esposizione delle webcam USB">Luce
-            <select id="camera-preset-slider" aria-label="Preset immagine">
-                <option value="0">Notturno+</option><option value="1">Notturno</option><option value="2">Bilanciato</option><option value="3">Diurno</option><option value="4">Sole forte</option>
-            </select>
-        </label>
-        <label class="camera-setting" title="Limite FPS della camera principale">FPS
-            <select id="camera-fps" aria-label="FPS della camera principale">
-                <option value="30">30</option><option value="15">15</option><option value="4">4</option><option value="2">2</option>
-            </select>
-        </label>
-        <div id="camera-preset-status" class="detail-only text-[10px]" role="status"></div>
-    </aside>
+    <!-- REGIA CAMERE SECONDARIE (IN ALTO A DESTRA) -->
+    <div class="absolute top-3 right-3 z-30 flex flex-col gap-2 w-44">
+        <div class="hud-glass p-2 rounded-xl font-mono text-[9px]">
+            <div class="flex justify-between items-center text-slate-300">
+                <label for="camera-preset-slider" class="font-bold">IMMAGINE</label>
+                <span id="camera-preset-label" class="text-amber-300">Bilanciato</span>
+            </div>
+            <input id="camera-preset-slider" type="range" min="0" max="4" step="1" value="2"
+                class="w-full h-1.5 mt-2 accent-sky-500 cursor-pointer"
+                aria-label="Preset immagine videocamere">
+            <div class="flex justify-between text-[8px] text-slate-400 mt-1">
+                <span>N+</span><span>NOTTE</span><span>BIL.</span><span>GIORNO</span><span>SOLE</span>
+            </div>
+            <div id="camera-preset-status" class="text-slate-500 text-[8px] mt-1 text-right">Entrambe le webcam</div>
+        </div>
+        <div id="cams-sidebar" class="flex flex-col gap-2"></div>
+    </div>
 
     <!-- BOX TELEMETRIA GNSS RTK & MINIMAPPA (IN BASSO A DESTRA) -->
-    <div class="map-dock flex flex-col gap-1">
-        <div class="hud-glass p-2 rounded-lg font-mono flex justify-between items-center text-[10px]">
+    <div class="absolute bottom-4 right-4 z-30 flex flex-col gap-2">
+        <div class="hud-glass p-2.5 rounded-2xl w-64 md:w-72 font-mono shadow-2xl border border-sky-500/30 flex justify-between items-center text-[10px]">
             <span class="font-bold text-sky-400 flex items-center gap-1">
-            <span>GNSS RTK</span>
+                <span>📡</span> <span>GNSS RTK ROVER</span>
             </span>
             <span id="gps-rtk-pill" class="px-2 py-0.5 rounded text-[9px] font-black bg-slate-800 text-slate-400 border border-slate-700">NO FIX</span>
         </div>
 
         <!-- MINIMAPPA TATTICA LEAFLET CON FRECCIA DI PRUA -->
-        <div id="map-panel" class="hud-glass p-2 rounded-lg flex flex-col overflow-hidden relative">
+        <div class="hud-glass p-2 rounded-2xl w-64 h-48 md:w-72 md:h-52 flex flex-col overflow-hidden relative shadow-2xl border border-sky-500/20">
             <div class="flex justify-between items-center px-1 mb-1 text-[10px] font-mono">
                 <span id="map-lock-status" class="text-emerald-400 font-bold">ROVER LOCK</span>
                 <div class="flex items-center gap-1">
-                    <button type="button" onclick="resizeMinimap(false)" title="Riduci il riquadro mappa">−</button>
-                    <button type="button" onclick="resizeMinimap(true)" title="Ingrandisci il riquadro mappa">+</button>
-                    <button onclick="minimapZoom(1)" title="Aumenta lo zoom della mappa" class="detail-only w-5 h-5 bg-slate-800 text-white rounded font-bold flex items-center justify-center">+</button>
-                    <button onclick="minimapZoom(-1)" title="Riduci lo zoom della mappa" class="detail-only w-5 h-5 bg-slate-800 text-white rounded font-bold flex items-center justify-center">-</button>
+                    <button onclick="minimapZoom(1)" class="w-5 h-5 bg-slate-800 text-white rounded font-bold flex items-center justify-center">+</button>
+                    <button onclick="minimapZoom(-1)" class="w-5 h-5 bg-slate-800 text-white rounded font-bold flex items-center justify-center">-</button>
                     <button onclick="centerMinimap()" class="px-2 h-5 bg-sky-600 hover:bg-sky-500 text-white rounded font-bold text-[9px] transition">CENTRA</button>
                 </div>
             </div>
             <div id="tactical-map" class="w-full flex-1 rounded-xl overflow-hidden bg-slate-950"></div>
-            <div class="detail-only flex gap-2 text-[9px]"><span class="text-amber-300">╌ Da seguire</span><span class="text-fuchsia-300">━ Registrata</span></div>
         </div>
     </div>
 
@@ -382,31 +360,41 @@
             <span>🛑</span> <span>E-STOP</span>
         </button>
 
-        <button id="btn-arm" onclick="toggleDryRun()" disabled class="px-3 py-2 bg-slate-800 text-white font-bold text-[10px] rounded-xl border border-slate-500 transition flex items-center gap-1 shadow-lg">
-            <span>⚡</span> <span id="arm-btn-text">STATO MOTORI IN ATTESA</span>
+        <button id="btn-arm" onclick="toggleDryRun()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] rounded-xl border border-emerald-400 transition flex items-center gap-1 shadow-lg">
+            <span>⚡</span> <span id="arm-btn-text">MOTORI ARMATI</span>
         </button>
     </div>
 
     <!-- SCRIPT CLIENT AUTOPILOTA -->
     <script>
-        let CAMS = Object.create(null);
+        const CAMS = {
+            "usb1": { nome: "EMEET C960 (USB 1)", port: 8081 },
+            "usb2": { nome: "EMEET C960 (USB 2)", port: 8082 },
+            "csi": { nome: "Presa Diretta CSI" }
+        };
         const CAMERA_PRESET_KEYS = ["night_plus", "night", "balanced", "daylight", "sunlight"];
+        const CAMERA_PRESET_LABELS = ["Notturno+", "Notturno", "Bilanciato", "Diurno", "Sole forte"];
         const config = window.TERMINATOR_CONFIG || {};
+        const cameraHostOverride = new URLSearchParams(window.location.search).get('cameraHost');
+        const CAMERA_HOST = cameraHostOverride || window.location.hostname;
+
+        function cameraUrl(key, endpoint) {
+            if (config.sharedMap) return new URL(`/video/${key}/${endpoint}`, config.roverHttpsOrigin).href;
+            if (key === 'csi') {
+                const origin = cameraHostOverride ? `http://${CAMERA_HOST}:8080` : '';
+                return `${origin}/camera/csi/${endpoint}`;
+            }
+            return `http://${CAMERA_HOST}:${CAMS[key].port}/${endpoint}`;
+        }
+
         let currentMainCam = "usb1";
-        const cameraPlayers = new Map();
-        let cameraModule;
-        let videoPageActive = true;
+        let csiEnabled = false;
         let currentCameraPreset = localStorage.getItem('terminator-camera-preset') || 'balanced';
         if (!CAMERA_PRESET_KEYS.includes(currentCameraPreset)) currentCameraPreset = 'balanced';
         let ws = null;
         let currentMotorTrim = 0;
         let motorTrimStatusOverride = false;
-        const gcsProtocol = 'terminator-gcs-v1';
-        let isDryRun;
-        let takeoverRequested = false;
-        let takeoverComplete = false;
-        let presenceUntil = 0;
-        let presenceTimer;
+        let isDryRun = false;
         let isRecording = false;
         let canSaveRecord = false;
         let isSavingRecord = false;
@@ -421,14 +409,11 @@
         let tacticalMap = null;
         let roverMarker = null;
         let centerlinePolyline = null;
-        let followedPolyline = null;
-        let recordingPolyline = null;
-        let recordingPointCount = 0;
         let roverLastCoord = null;
         let minimapFollow = true;
 
         function unfocusInputs(e) {
-            if (!e.target.closest('input, select, button, a')) {
+            if (e.target.tagName !== 'INPUT') {
                 const active = document.activeElement;
                 if (active && (active.tagName === 'INPUT' || active.tagName === 'BUTTON')) active.blur();
             }
@@ -481,10 +466,25 @@
         }
 
         // --- AVVIO STREAMING VIDEO ---
-        function cameraSessionUrl(key, fps) {
-            const endpoint = new URL('/' + key + '-' + fps + '/whep', config.roverHttpsOrigin || location.origin);
-            endpoint.port = '8443';
-            return endpoint;
+        function initVideoStream() {
+            if (currentMainCam === "csi" && !csiEnabled) return;
+            if (config.sharedMap && !config.roverHttpsOrigin) return;
+            const fpvVideo = document.getElementById('fpv-video');
+            const placeholder = document.getElementById('video-placeholder');
+            fpvVideo.src = `${cameraUrl(currentMainCam, 'stream')}?t=${Date.now()}`;
+            fpvVideo.classList.remove('hidden');
+            if (placeholder) placeholder.classList.add('hidden');
+        }
+
+        function onStreamError() {
+            if (config.sharedMap && !config.roverHttpsOrigin) return;
+            const fpvVideo = document.getElementById('fpv-video');
+            const placeholder = document.getElementById('video-placeholder');
+            fpvVideo.classList.add('hidden');
+            if (placeholder) placeholder.classList.remove('hidden');
+            setTimeout(() => {
+                initVideoStream();
+            }, 2500);
         }
 
         // --- WEBSOCKET TELEMETRIA & COMANDI ---
@@ -506,25 +506,18 @@
             const tape = document.getElementById('compass-tape');
             tape.style.visibility = valid ? '' : 'hidden';
             if (valid) {
+                const tickWidth = 64;
                 if (!tape.childElementCount) {
-                    const cardinal = {0: 'N', 90: 'E', 180: 'S', 270: 'W'};
-                    for (let degrees = 0; degrees < 360; degrees += 5) {
-                        const tick = document.createElement('i');
-                        tick.className = 'compass-tick';
-                        tick.classList.toggle('major', degrees % 10 === 0);
-                        tick.classList.toggle('cardinal', Boolean(cardinal[degrees]));
-                        if (cardinal[degrees] || degrees % 20 === 0) {
-                            const text = document.createElement('span');
-                            text.textContent = cardinal[degrees] ?? degrees;
-                            tick.append(text);
-                        }
+                    const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+                    for (let index = 0; index < 25; index++) {
+                        const tick = document.createElement('span');
+                        tick.style.width = `${tickWidth}px`;
+                        tick.style.textAlign = 'center';
+                        tick.textContent = directions[(index + 4) % directions.length];
                         tape.append(tick);
                     }
                 }
-                Array.from(tape.children).forEach((tick, index) => {
-                    const bearing = (index * 5 - heading + 540) % 360 - 180;
-                    tick.style.left = 'calc(50% + ' + bearing * 2.45 + 'px)';
-                });
+                tape.style.transform = `translateX(${-(heading / 45) * tickWidth}px)`;
             }
 
             const arrow = document.getElementById('rover-arrow');
@@ -545,20 +538,6 @@
             badge.className = 'text-[8px] font-black tracking-wider';
         }
 
-        function requestTakeover() {
-            if (takeoverRequested || document.hidden || !document.hasFocus()
-                || ws?.readyState !== WebSocket.OPEN || performance.now() >= presenceUntil) return;
-            takeoverRequested = true;
-            document.getElementById('traction-status').textContent = 'Attendo il rilascio da Riproduzione…';
-            ws.send(JSON.stringify({type: 'automatico_takeover'}));
-        }
-
-        function refreshMotorControls() {
-            const enabled = canStartMotorCommand();
-            document.querySelectorAll('[data-motor-step], [data-motor-turn]').forEach(button => { button.disabled = !enabled; });
-            document.getElementById('btn-arm').disabled = !enabled || typeof isDryRun !== 'boolean';
-        }
-
         function connectWebSocket() {
             const loc = window.location;
             const wsProtocol = loc.protocol === "https:" ? "wss://" : "ws://";
@@ -569,68 +548,32 @@
             const dot = document.getElementById('conn-dot');
             const statusTxt = document.getElementById('conn-status');
 
-            let worker;
-            let pagePulseTimer;
-            const socket = {
-                readyState: WebSocket.CONNECTING,
-                send: payload => worker.postMessage({kind: 'command', payload}),
-                reportPage: () => worker.postMessage({
-                    kind: 'page', visible: !document.hidden,
-                    sentAt: performance.timeOrigin + performance.now(),
-                }),
-                close: () => {
-                    socket.readyState = WebSocket.CLOSING;
-                    clearInterval(pagePulseTimer);
-                    worker.postMessage({kind: 'close'});
-                },
-            };
-            ws = socket;
-            takeoverRequested = takeoverComplete = false;
-            presenceUntil = 0;
-            refreshMotorControls();
+            csiEnabled = false;
+            ws = new WebSocket(wsUrl);
 
-            function onOpen() {
-                socket.readyState = WebSocket.OPEN;
+            ws.onopen = () => {
                 dot.className = "w-2 h-2 rounded-full bg-emerald-400";
                 statusTxt.innerText = "ONLINE";
                 statusTxt.className = "text-[10px] font-bold text-emerald-400";
                
+                ws.send(JSON.stringify({ type: "set_dry_run", enabled: isDryRun }));
+                ws.send(JSON.stringify({ type: "set_speed", speed: activeSpeed }));
                 sendCameraImagePreset();
-            }
+                initVideoStream();
+                renderCamsSidebar();
+            };
 
-            function onFrame(data, receivedAt) {
+            ws.onmessage = (event) => {
                 try {
-                    if (data.type === "gcs_presence") {
-                        const deadline = receivedAt - performance.timeOrigin + 2000;
-                        const remaining = deadline - performance.now();
-                        if (document.hidden || remaining <= 0) return;
-                        presenceUntil = deadline;
-                        clearTimeout(presenceTimer);
-                        statusTxt.textContent = 'ONLINE';
-                        presenceTimer = setTimeout(() => {
-                            statusTxt.textContent = 'PRESENZA IN ATTESA';
-                            clearMotorTurn();
-                            refreshMotorControls();
-                        }, remaining);
-                        requestTakeover();
-                        refreshMotorControls();
-                    }
-                    else if (data.type === "automatico_takeover_result") {
-                        takeoverComplete = data.ok === true;
-                        document.getElementById('traction-status').textContent = data.detail;
-                        refreshMotorControls();
-                    }
-                    else if (data.type === "gcs_takeover_result") {
-                        clearMotorTurn();
-                        document.getElementById('traction-status').textContent = data.detail;
-                    }
-                    else if (data.type === "camera_config") {
-                        configureCameras(data.cameras);
-                    }
-                    else if (data.type === "autopilot_route") {
-                        if (followedPolyline) tacticalMap.removeLayer(followedPolyline);
-                        followedPolyline = data.points.length >= 2
-                            ? L.polyline(data.points, {color: '#facc15', weight: 3, dashArray: '5, 8'}).addTo(tacticalMap) : null;
+                    const data = JSON.parse(event.data);
+                    if (data.type === "camera_config") {
+                        csiEnabled = data.csi_enabled === true;
+                        if (currentMainCam === "csi" && !csiEnabled) {
+                            switchCamera("usb1");
+                        } else if (csiEnabled) {
+                            if (currentMainCam === "csi") initVideoStream();
+                            renderCamsSidebar();
+                        }
                     }
                     else if (data.type === "camera_image_preset_result") {
                         const status = document.getElementById('camera-preset-status');
@@ -691,17 +634,12 @@
 
                             const stateBadge = document.getElementById('motor-state-badge');
                             if (sx === 0 && dx === 0) {
-                                stateBadge.innerText = "Fermo";
+                                stateBadge.innerText = "STOP";
                                 stateBadge.className = "px-2 py-0.5 rounded text-[10px] font-black bg-slate-800 text-slate-400 border border-slate-700";
                             } else {
                                 stateBadge.innerText = "RUN";
                                 stateBadge.className = "px-2 py-0.5 rounded text-[10px] font-black bg-emerald-500/20 text-emerald-400 border border-emerald-500 animate-pulse";
                             }
-                        }
-
-                        if (typeof data.motors?.dry_run === 'boolean' && data.motors.dry_run !== isDryRun) {
-                            isDryRun = data.motors.dry_run;
-                            renderDryRun();
                         }
 
                         // GPS RTK
@@ -768,7 +706,6 @@
                             recorderSeen = true;
                             captureAvailable = Object.hasOwn(data.recorder, "capture");
                             captureStatus = data.recorder.capture;
-                            updateRecordingTrack(data.recorder);
                             updateRecordingButtons();
                         }
                     }
@@ -811,20 +748,10 @@
                 } catch(e) {
                     console.error("Errore frame:", e);
                 }
-            }
+            };
 
-            function onClose() {
-                if (ws !== socket) return;
-                ws = null;
-                clearInterval(pagePulseTimer);
-                worker?.terminate();
-                clearTimeout(presenceTimer);
-                takeoverComplete = false;
-                presenceUntil = 0;
-                isDryRun = undefined;
+            ws.onclose = () => {
                 clearMotorTurn();
-                refreshMotorControls();
-                document.getElementById('traction-status').textContent = 'Collegamento interrotto';
                 renderHeading(null);
                 roverMarker?.remove();
                 roverLastCoord = null;
@@ -833,27 +760,15 @@
                 statusTxt.innerText = "OFFLINE";
                 statusTxt.className = "text-[10px] font-bold text-red-400";
                 setTimeout(connectWebSocket, 1500);
-            }
-
-            try {
-                worker = new Worker('/plancia-gcs-worker.js?v=1');
-                worker.onmessage = ({data}) => {
-                    if (ws !== socket) return;
-                    if (data.kind === 'closed') onClose();
-                    else if (socket.readyState !== WebSocket.CLOSING) {
-                        if (data.kind === 'open') onOpen();
-                        else if (data.kind === 'frame') onFrame(data.frame, data.receivedAt);
-                    }
-                };
-                worker.onerror = worker.onmessageerror = onClose;
-                socket.reportPage();
-                worker.postMessage({kind: 'connect', url: wsUrl, protocol: gcsProtocol});
-                pagePulseTimer = setInterval(socket.reportPage, 250);
-            } catch (error) {
-                console.error('Collegamento GCS Plancia:', error);
-                onClose();
-            }
+            };
         }
+
+        // Heartbeat Watchdog a 1.0s
+        setInterval(() => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: "heartbeat" }));
+            }
+        }, 800);
 
         // --- COMANDI MOTORI ---
         const motorKeys = {w: 'w', arrowup: 'w', s: 's', arrowdown: 's',
@@ -862,8 +777,7 @@
         let motorTurn = 0;
 
         function canStartMotorCommand() {
-            return takeoverComplete && performance.now() < presenceUntil
-                && ws?.readyState === WebSocket.OPEN && !document.hidden && document.hasFocus();
+            return ws?.readyState === WebSocket.OPEN && !document.hidden && document.hasFocus();
         }
 
         function updateMotorTurn() {
@@ -882,20 +796,10 @@
         }
 
         window.addEventListener('blur', clearMotorTurn);
-        window.addEventListener('pagehide', () => {
-            clearMotorTurn();
-            ws?.close();
-        });
+        window.addEventListener('pagehide', clearMotorTurn);
         document.addEventListener('visibilitychange', () => {
-            ws?.reportPage();
-            if (document.hidden) {
-                presenceUntil = 0;
-                clearMotorTurn();
-            }
-            refreshMotorControls();
+            if (document.hidden) clearMotorTurn();
         });
-        window.addEventListener('focus', refreshMotorControls);
-        window.addEventListener('blur', refreshMotorControls);
         setInterval(() => {
             if (motorTurn && canStartMotorCommand()) {
                 ws.send(JSON.stringify({type: 'motor_turn_keepalive', direction: motorTurn}));
@@ -1008,12 +912,8 @@
         });
 
         function toggleDryRun() {
-            if (!canStartMotorCommand() || typeof isDryRun !== 'boolean') return;
             clearMotorTurn();
-            ws.send(JSON.stringify({type: 'set_dry_run', enabled: !isDryRun}));
-        }
-
-        function renderDryRun() {
+            isDryRun = !isDryRun;
             const btn = document.getElementById('btn-arm');
             const txt = document.getElementById('arm-btn-text');
             if (isDryRun) {
@@ -1023,7 +923,9 @@
                 btn.className = "px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] rounded-xl border border-emerald-400 transition flex items-center gap-1 shadow-lg";
                 txt.innerText = "MOTORI ARMATI";
             }
-            refreshMotorControls();
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: "set_dry_run", enabled: isDryRun }));
+            }
         }
 
         // --- REGISTRAZIONE FILARI ---
@@ -1065,24 +967,24 @@
             recordButton.disabled = isRecording || canSaveRecord || isSavingRecord;
             captureButton.disabled = !captureAvailable || recordButton.disabled;
             captureButton.classList.toggle('animate-pulse', Boolean(recordingCapture));
-            captureButton.textContent = recordingCapture ? '● Video + LiDAR attivo' : 'Video + LiDAR';
+            captureButton.textContent = recordingCapture ? '● VIDEO + LiDAR IN CORSO' : '● REC FILARE + VIDEO + LiDAR';
             const needsUpdate = recorderSeen && !captureAvailable;
             status.hidden = !captureStatus && !needsUpdate;
             if (needsUpdate) status.textContent = "Aggiorna il Raspberry per abilitare video e LiDAR.";
             if (captureStatus) {
                 const video = captureStatus.video_error || (captureStatus.video_frames ? 'attivo' : 'attendo fotogrammi');
                 const lidar = captureStatus.lidar_error || (captureStatus.lidar_packets ? 'attivo' : 'attendo scansioni');
-                const summary = `${CAMS[captureStatus.camera]?.label || 'Video'}: ${video} · LiDAR: ${lidar}`;
+                const summary = `${CAMS[captureStatus.camera]?.nome || 'Video'}: ${video} · LiDAR: ${lidar}`;
                 if (status.textContent !== summary) status.textContent = summary;
             }
             if (isRecording && !recordingCapture) {
                 recordButton.className = "py-1.5 bg-rose-500 text-white rounded font-bold animate-pulse flex items-center justify-center gap-1";
-                document.getElementById('rec-btn-text').innerText = "● Traccia attiva";
+                document.getElementById('rec-btn-text').innerText = "REC ATTIVO...";
             } else {
                 recordButton.className = "py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded font-bold transition flex items-center justify-center gap-1 active:scale-95";
-                document.getElementById('rec-btn-text').innerText = "Traccia";
+                document.getElementById('rec-btn-text').innerText = "REC FILARE";
             }
-            saveButton.innerText = isSavingRecord ? 'Salvataggio…' : 'Salva';
+            saveButton.innerText = isSavingRecord ? 'SALVATAGGIO…' : captureStatus ? '■ SALVA SESSIONE' : '■ SALVA TRACCIA';
             saveButton.disabled = isSavingRecord || (!isRecording && !canSaveRecord);
             saveButton.classList.toggle('opacity-50', saveButton.disabled);
             saveButton.classList.toggle('cursor-wait', saveButton.disabled);
@@ -1112,7 +1014,9 @@
         function sendCameraImagePreset() {
             const presetIndex = CAMERA_PRESET_KEYS.indexOf(currentCameraPreset);
             const slider = document.getElementById('camera-preset-slider');
+            const label = document.getElementById('camera-preset-label');
             if (slider) slider.value = String(presetIndex);
+            if (label) label.innerText = CAMERA_PRESET_LABELS[presetIndex];
             if (ws && ws.readyState === WebSocket.OPEN) {
                 document.getElementById('camera-preset-status').innerText = 'Applico a entrambe…';
                 document.getElementById('camera-preset-status').className = 'text-[8px] mt-1 text-right text-amber-300';
@@ -1122,8 +1026,13 @@
 
         function initCameraImagePreset() {
             const slider = document.getElementById('camera-preset-slider');
+            const label = document.getElementById('camera-preset-label');
             const presetIndex = CAMERA_PRESET_KEYS.indexOf(currentCameraPreset);
             slider.value = String(presetIndex);
+            label.innerText = CAMERA_PRESET_LABELS[presetIndex];
+            slider.addEventListener('input', () => {
+                label.innerText = CAMERA_PRESET_LABELS[Number(slider.value)];
+            });
             slider.addEventListener('change', () => {
                 currentCameraPreset = CAMERA_PRESET_KEYS[Number(slider.value)];
                 localStorage.setItem('terminator-camera-preset', currentCameraPreset);
@@ -1131,137 +1040,51 @@
             });
         }
 
-        function configureCameras(cameras) {
-            const placeholder = document.getElementById('video-placeholder');
-            if (!Array.isArray(cameras)) {
-                placeholder.textContent = 'Aggiorna il servizio video sul Rover.';
-                placeholder.classList.remove('hidden');
-                return;
-            }
-            CAMS = Object.fromEntries(cameras.filter(camera => typeof camera?.id === 'string' && /^[a-z][a-z0-9_]*$/.test(camera.id))
-                .map(camera => [camera.id, camera]));
-            if (!Object.hasOwn(CAMS, currentMainCam)) currentMainCam = Object.keys(CAMS)[0];
-            for (const [key, player] of cameraPlayers) {
-                if (Object.hasOwn(CAMS, key)) continue;
-                player.stop?.();
-                player.video.remove();
-                player.card.remove();
-                cameraPlayers.delete(key);
-            }
-            if (!currentMainCam) {
-                placeholder.textContent = 'Nessuna videocamera disponibile.';
-                placeholder.classList.remove('hidden');
-                return;
-            }
-            cameraModule ??= import('./autopilota-video.js');
-            cameraModule.then(({watchCamera}) => syncCameras(watchCamera)).catch(() => {
-                cameraModule = undefined;
-                placeholder.textContent = 'Modulo WebRTC indisponibile.';
-                placeholder.classList.remove('hidden');
-            });
-        }
+        function renderCamsSidebar() {
+            const sidebar = document.getElementById('cams-sidebar');
+            sidebar.querySelectorAll('img').forEach(image => image.removeAttribute('src'));
+            sidebar.innerHTML = "";
+            document.getElementById('cam-active-name').innerText = CAMS[currentMainCam].nome;
 
-        function createCameraPlayer(key) {
-            const video = document.createElement('video');
-            video.autoplay = video.muted = video.playsInline = true;
-            video.setAttribute('aria-label', CAMS[key].label);
-            const card = document.createElement('button');
-            card.type = 'button';
-            card.className = 'camera-preview';
-            card.title = 'Mostra la camera in primo piano';
-            const thumbnail = document.createElement('span');
-            thumbnail.className = 'camera-thumbnail';
-            const status = document.createElement('span');
-            status.className = 'camera-status';
-            const caption = document.createElement('span');
-            thumbnail.append(status);
-            card.append(thumbnail, caption);
-            card.addEventListener('click', () => {
-                currentMainCam = key;
-                refreshCameras();
-            });
-            document.getElementById('cams-sidebar').append(card);
-            return {video, card, thumbnail, status, caption};
-        }
-
-        function renderCameraStatus(key, player) {
-            const camera = CAMS[key];
-            if (!camera) return;
-            const main = key === currentMainCam;
-            const details = document.body.classList.contains('detailed');
-            const resolution = player.width ? ' · ' + player.width + ' × ' + player.height : '';
-            const fps = player.measuredFps == null ? 'max ' + player.rate : player.measuredFps.toFixed(1) + '/' + player.rate;
-            const label = details ? camera.device + ' · ' + camera.label + resolution + ' · ' + fps + ' FPS' : camera.label;
-            player.caption.textContent = label;
-            player.status.textContent = player.message;
-            player.status.hidden = !player.message;
-            if (main) {
-                document.getElementById('cam-active-name').textContent = label;
-                const placeholder = document.getElementById('video-placeholder');
-                if (player.message) placeholder.textContent = player.message;
-                placeholder.classList.toggle('hidden', !player.message);
-            }
-        }
-
-        function syncCameras(watchCamera) {
-            if (!videoPageActive) return;
-            const mainVideo = document.getElementById('fpv-video');
-            const mainRate = Number(document.getElementById('camera-fps').value);
-            for (const key of Object.keys(CAMS)) {
-                const main = key === currentMainCam;
-                const rate = main ? mainRate : 2;
-                const player = cameraPlayers.get(key) ?? createCameraPlayer(key);
-                cameraPlayers.set(key, player);
-                player.card.hidden = main;
-                const container = main ? mainVideo : player.thumbnail;
-                if (player.video.parentElement !== container) container.prepend(player.video);
-                if (player.rate !== rate || !player.stop) {
-                    player.stop?.();
-                    player.rate = rate;
-                    player.width = player.height = 0;
-                    player.stop = watchCamera(player.video, cameraSessionUrl(key, rate), {
-                        onStatus(message) {
-                            player.message = message;
-                            player.frameSample = undefined;
-                            player.measuredFps = undefined;
-                            renderCameraStatus(key, player);
-                        },
-                        onFrame(now, frames) {
-                            const {videoWidth, videoHeight} = player.video;
-                            const changedSize = videoWidth !== player.width || videoHeight !== player.height;
-                            player.width = videoWidth;
-                            player.height = videoHeight;
-                            const previous = player.frameSample ??= {now, frames};
-                            const elapsed = now - previous.now;
-                            if (elapsed >= 2000) {
-                                player.measuredFps = Math.max(0, frames - previous.frames) * 1000 / elapsed;
-                                player.frameSample = {now, frames};
-                            }
-                            if (changedSize || elapsed >= 2000) renderCameraStatus(key, player);
-                        },
-                    });
+            Object.keys(CAMS).forEach(key => {
+                if (key !== currentMainCam && (key !== "csi" || csiEnabled)) {
+                    const card = document.createElement('div');
+                    card.className = "hud-glass p-1 rounded-xl cursor-pointer hover:border-sky-400 transition-all shadow-lg flex flex-col gap-1";
+                    card.onclick = () => switchCamera(key);
+                    card.innerHTML = `
+                        <div class="w-full h-20 bg-black rounded-lg overflow-hidden relative">
+                            <img id="thumb-${key}" class="w-full h-full object-cover" alt="${CAMS[key].nome}">
+                            <div class="absolute inset-0 bg-sky-600/30 opacity-0 hover:opacity-100 flex items-center justify-center font-bold text-[9px] text-white">PRIMO PIANO ↗</div>
+                        </div>
+                        <span class="text-[9px] font-bold text-slate-300 px-1 truncate">${CAMS[key].nome}</span>
+                    `;
+                    sidebar.appendChild(card);
                 }
-                renderCameraStatus(key, player);
-            }
+            });
         }
 
-        function refreshCameras() {
-            cameraModule?.then(({watchCamera}) => syncCameras(watchCamera)).catch(console.error);
+        async function switchCamera(camKey) {
+            if (camKey === "csi" && !csiEnabled) return;
+            currentMainCam = camKey;
+            document.getElementById('fpv-video').classList.add('hidden');
+            document.getElementById('video-placeholder').classList.remove('hidden');
+            initVideoStream();
+            renderCamsSidebar();
         }
 
-        window.addEventListener('pagehide', () => {
-            videoPageActive = false;
-            for (const player of cameraPlayers.values()) {
-                player.stop?.();
-                player.stop = undefined;
-            }
-        });
-        window.addEventListener('pageshow', event => {
-            if (!event.persisted) return;
-            videoPageActive = true;
-            refreshCameras();
-        });
+        setInterval(() => {
+            if (document.hidden || !ws || ws.readyState !== WebSocket.OPEN) return;
+            Object.keys(CAMS).forEach(key => {
+                if (key === currentMainCam || (key === "csi" && !csiEnabled)) return;
+                const thumbnail = document.getElementById(`thumb-${key}`);
+                // Keep a slow snapshot request until it finishes instead of replacing it.
+                if (thumbnail && (!thumbnail.hasAttribute('src') || thumbnail.complete)) {
+                    thumbnail.src = `${cameraUrl(key, 'snapshot')}?t=${Date.now()}`;
+                }
+            });
+        }, 1000);
 
+        // --- MINIMAPPA TATTICA ---
         function initTacticalMap() {
             tacticalMap = L.map('tactical-map', { zoomControl: false, attributionControl: false }).setView([45.9055, 12.4380], 18);
             L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 22 }).addTo(tacticalMap);
@@ -1285,31 +1108,8 @@
 
         function renderCenterline(pts) {
             if (centerlinePolyline) tacticalMap.removeLayer(centerlinePolyline);
-            if (recordingPolyline) tacticalMap.removeLayer(recordingPolyline);
-            recordingPolyline = null;
-            centerlinePolyline = L.polyline(pts.map(p => [p.lat, p.lon]), { color: '#f0abfc', weight: 3 }).addTo(tacticalMap);
+            centerlinePolyline = L.polyline(pts.map(p => [p.lat, p.lon]), { color: '#facc15', weight: 3, dashArray: '5, 8' }).addTo(tacticalMap);
             tacticalMap.fitBounds(centerlinePolyline.getBounds(), { padding: [15, 15] });
-        }
-
-        function updateRecordingTrack(recorder) {
-            const count = recorder.points_count;
-            if (count < recordingPointCount) {
-                if (recordingPolyline) tacticalMap.removeLayer(recordingPolyline);
-                recordingPolyline = null;
-                recordingPointCount = 0;
-            }
-            if (!recorder.is_recording || count <= recordingPointCount || !recorder.last_point) return;
-            const {lat, lon} = recorder.last_point;
-            if (!recordingPolyline) {
-                recordingPolyline = L.polyline([], {color: '#f0abfc', weight: 3}).addTo(tacticalMap);
-            }
-            recordingPolyline.addLatLng([lat, lon]);
-            recordingPointCount = count;
-        }
-
-        function resizeMinimap(expanded) {
-            document.querySelector('.map-dock').classList.toggle('expanded', expanded);
-            requestAnimationFrame(() => tacticalMap?.invalidateSize());
         }
 
         function minimapZoom(d) { if (tacticalMap) tacticalMap.setZoom(tacticalMap.getZoom() + d); }
@@ -1332,27 +1132,13 @@
 
         window.addEventListener('DOMContentLoaded', () => {
             if (config.sharedMap && config.hubWebOrigin && location.origin !== config.hubWebOrigin) {
-                location.replace(new URL('/plancia.html', config.hubWebOrigin).href);
+                location.replace(new URL('/autopilota.html', config.hubWebOrigin).href);
                 return;
             }
             updateRecordingButtons();
             configureMapLink();
             initTacticalMap();
             initCameraImagePreset();
-            const displayMode = document.getElementById('display-mode');
-            displayMode.value = localStorage.getItem('terminator-display-mode') === 'detailed' ? 'detailed' : 'minimal';
-            const renderDisplayMode = () => {
-                document.body.classList.toggle('detailed', displayMode.value === 'detailed');
-                for (const [key, player] of cameraPlayers) renderCameraStatus(key, player);
-            };
-            displayMode.addEventListener('change', () => {
-                localStorage.setItem('terminator-display-mode', displayMode.value);
-                renderDisplayMode();
-            });
-            renderDisplayMode();
-            document.getElementById('camera-fps').addEventListener('change', refreshCameras);
-            const header = document.querySelector('.rover-header');
-            new ResizeObserver(() => document.body.style.setProperty('--hud-top', (header.offsetHeight + 8) + 'px')).observe(header);
             if (config.sharedMap && !config.roverHttpsOrigin) {
                 document.getElementById('conn-status').innerText = 'HTTPS ROVER NON CONFIGURATO';
                 return;

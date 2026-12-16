@@ -14,7 +14,7 @@ L'HP Ubuntu ospita le pagine web e i dati condivisi. Sul Lenovo apri [Hub dispos
 | Registrazioni | `/registrazioni.html` | Consultazione, download e sincronizzazione delle missioni. |
 | Gestione | `/gestione.html` | Scelta, modifica ed eliminazione delle tracce, gestione geofence e conferma della coppia per Riproduzione. |
 | Riproduzione | `/riproduzione.html` | Quattro riquadri ridimensionabili per mappa con prua, Vista di guida, comandi motori e guida supervisionata. |
-| Plancia | `/plancia.html` | Plancia di teleoperazione, video e salvataggio delle missioni. |
+| Autopilota | `/autopilota.html` | Plancia di teleoperazione, video e salvataggio delle missioni. |
 
 Il vecchio indirizzo HP `/missioni.html` reindirizza a Registrazioni. I segnalibri di Vigneto devono usare `/vigneto.html`. Il server locale del PC continua a generare i mondi Webots dai rilievi esportati. Le pagine Camera singole restano strumenti di prova sul Rover. La vecchia plancia del Rover rimane disponibile finché il collaudo della plancia HP è completo.
 
@@ -23,9 +23,7 @@ PostgreSQL conserva gli eventi nel volume Docker `pgdata`. Il volume `mapdata` c
 ## Collegamenti tra i dispositivi
 
 - Il pulsante **Apri la pagina del Rover** fa verificare all'HP `HEAD /healthz` sul Rover. La connessione alla porta 8080 attiva `terminator-rover.socket`. Dopo la risposta HTTP 200, il browser apre Autopilota sull'HP.
-- **Vecchio Autopilota** e **Autopilota 2** si aprono dalla barra dell'Hub direttamente sulla porta 8080 del Rover. Autopilota 2 prova il video WebRTC e i gradini con 100 ms di attesa e 100 ms di rampa.
 - Il browser del Lenovo raggiunge direttamente il Rover per WebSocket, telemetria di guida e video. Tailscale Serve offre `/ws`, `/video/csi`, `/video/usb1` e `/video/usb2`. Il WebSocket della plancia usa `wss://` e accetta l'origine HTTPS configurata dell'HP. L'HP ospita l'interfaccia. Il Rover mantiene controllo, watchdog e arresto a bordo.
-- In Plancia un Web Worker gestisce il WebSocket e risponde alle richieste di presenza GCS. La pagina gli conferma ogni 250 ms quando è visibile. Il worker sospende le risposte se la scheda è nascosta o se l'ultima conferma ha un secondo o più. Il Rover applica le soglie GCS esistenti e registra eventuali arresti di collegamento nel journal con il prefisso `[TELEOP]`.
 - La Mappa sull'HP legge `/api/map/telemetry` sul Rover e indica la fonte del dato. Se la richiesta non riesce, può mostrare l'ultimo campione archiviato. Il Rover calcola l'età del fix. Il pallino del Rover passa davanti al marcatore dell'antenna nelle sovrapposizioni. Il collettore Base fornisce la sua posizione di riferimento. Le correzioni RTCM seguono il collegamento diretto Base–Rover.
 - In **Analisi Scatter → Avvia**, il Rover raccoglie al massimo un campione valido per secondo GNSS. Tiene in memoria gli ultimi 900 campioni e l'HP può recuperare quelli arretrati dopo un ritardo. **Ultimi 15 minuti** legge lo storico degli eventi HP, normalmente a intervalli di 10 secondi. Per la Base al momento arriva la sola posizione di riferimento.
 - I perimetri condivisi servono a mappa e preparazione delle tracce. **Valida con la posizione attuale del Rover** verifica geometria e posa a bordo e restituisce un'anteprima. L'operazione lascia la guida sotto controllo manuale.
@@ -118,7 +116,7 @@ Prima controlla i file nell'archivio HP. Ripeti il blocco aggiungendo `--move` s
 | Stato FIX diverso fra plancia e mappa | Sull'HP confronta `curl -fsS http://100.73.187.83:8080/api/map/telemetry` e `curl -fsS http://127.0.0.1:8090/api/v1/map/state`. Cerca `source: live`, `rtk_status` e l'età del fix. |
 | Plancia HP offline o video assente | Verifica l'origine HTTPS configurata, le route Serve sul Rover e i due indirizzi della porta 8080. Controlla separatamente la presenza delle camere collegate. |
 | Riproduzione bloccata o arrestata | Leggi il requisito evidenziato e **Motivo blocco**. Sul Raspberry cerca `[REPLAY]` nel journal di `terminator-rover.service` per vedere motivi di arresto, età dei sensori o tempi della risposta del browser. |
-| Comandi manuali ricevuti e motori fermi | Verifica lo stato della sicura fisica dei motori. In `plancia.html` verifica anche che il Rover abbia confermato il rilascio della trazione. |
+| Comandi manuali ricevuti e motori fermi | Verifica lo stato della sicura fisica dei motori. In `automatico.html` verifica anche che il Rover abbia confermato il rilascio della trazione. |
 | Uplink Base HTTP 401 | Verifica le credenziali dell'invio Rover → Base. L'uplink alla Base e la telemetria diretta della mappa HP sono collegamenti distinti. |
 
 ## Punto di ripresa per la web app

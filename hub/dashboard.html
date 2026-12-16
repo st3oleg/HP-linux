@@ -28,8 +28,6 @@
   <a class="map-link" href="/index.html">Mappa Live</a>
   <a class="map-link" href="/prova-video-ws.html">Prova video WS</a>
   <a class="map-link" href="/prova-video-webrtc.html">Prova video WebRTC</a>
-  <a class="map-link" href="http://100.73.187.83:8080/automatico.html" title="Apri la pagina precedente sul Rover per le prove di controllo">Vecchio Autopilota</a>
-  <a class="map-link" href="http://100.73.187.83:8080/autopilota2.html" title="Apri la prova WebRTC con attesa e rampa di 100 ms">Autopilota 2</a>
   <p id="status" role="status">Caricamento…</p>
   <section id="devices" aria-label="Dispositivi"></section>
   <noscript>Attiva JavaScript per aggiornare lo stato dei dispositivi.</noscript>
@@ -141,7 +139,7 @@ function render(device) {
     try {
       const url = new URL(device.dashboard_url);
       if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
-          && ['/plancia.html', '/autopilota.html', '/automatico.html'].includes(url.pathname) && !url.search && !url.hash) {
+          && url.pathname === '/autopilota.html' && !url.search && !url.hash) {
         const pending = opening.has(device.device_id);
         const button = element('button', pending ? 'Attendo il Rover…' : 'Apri la pagina del Rover');
         button.type = 'button';

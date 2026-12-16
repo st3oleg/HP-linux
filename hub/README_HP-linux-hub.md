@@ -8,7 +8,7 @@ Per avvio del Rover e stato dei dispositivi apri [dashboard.html](dashboard.html
 
 ## Download di video e LiDAR
 
-Nella plancia HP `plancia.html`, premi **REC FILARE + VIDEO + LiDAR** e poi **Salva sessione**. Serve il software Rover aggiornato per registrare i tre flussi sul Raspberry.
+Nella plancia HP `autopilota.html`, premi **REC FILARE + VIDEO + LiDAR** e poi **Salva sessione**. Serve il software Rover aggiornato per registrare i tre flussi sul Raspberry.
 
 In **Registrazioni**, **Sincronizza nuove missioni** importa il JSON delle sessioni dal Rover. Seleziona la missione per scaricare gli allegati disponibili. Il download richiede che il Rover sia online e usa la connessione già configurata tra HP e Rover. I file video e LiDAR vengono trasferiti solo quando premi il rispettivo link.
 
@@ -18,7 +18,7 @@ In **Registrazioni**, **Sincronizza nuove missioni** importa il JSON delle sessi
 
 - [.gitignore](.gitignore)
 - [app.py](app.py)
-- [plancia.html](plancia.html)
+- [autopilota.html](autopilota.html)
 - [collect_base.py](collect_base.py)
 - [compose.yaml](compose.yaml)
 - [dashboard-background.png](dashboard-background.png)
@@ -38,7 +38,6 @@ In **Registrazioni**, **Sincronizza nuove missioni** importa il JSON delle sessi
 - [requirements.txt](requirements.txt)
 - [riproduzione.html](riproduzione.html)
 - [riproduzione.js](riproduzione.js)
-- [plancia-gcs-worker.js](plancia-gcs-worker.js) gestisce WebSocket e presenza GCS per Plancia.
 - [scatter_analysis.html](scatter_analysis.html)
 - [setup_base.py](setup_base.py)
 - [setup_demo.py](setup_demo.py)
