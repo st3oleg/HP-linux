@@ -144,6 +144,21 @@ Sono stati osservati il socket del Rover in ascolto dopo il riavvio, l'attivazio
 
 ## Video di Autopilota
 
+### Autopilota pre-Plancia
+
+**Promemoria del 16 dicembre 2026 — Ristudiare questa versione quando si riprenderà l’indagine sui cali di potenza.** Secondo l’operatore, Autopilota funzionava molto bene e i salti di potenza erano rari. Usare come riferimento la coppia di commit con messaggio `Ripristina main allo stato pre-Plancia`.
+
+| Repository | Commit di riferimento | Ora italiana | Cartella sul dispositivo |
+| --- | --- | --- | --- |
+| Rover | [`8436116`](https://github.com/st3oleg/boyz-terminator/commit/8436116) | 15:16:36 | `/home/terminator/Documents` |
+| HP | [`c402bc5`](https://github.com/st3oleg/HP-linux/commit/c402bc5) | 15:16:37 | `~/HP-linux` |
+
+Il terminale del Raspberry confermava `8436116`. Per l’HP, `c402bc5` era il riferimento su GitHub e sul PC locale. La revisione installata sull’HP non è stata verificata direttamente in quella prova.
+
+Per il confronto futuro, partire dal video MJPEG con acquisizione USB predefinita a 640×480 e 4 fps. Nella versione WebRTC successiva, aprire `?video=mjpeg` cambia il trasporto ma lascia invariata la frequenza di acquisizione. Confrontare le due versioni a parità di terreno, carico e stato della batteria, annotando frequenza e durata dei cali. Il riscontro iniziale è qualitativo e la causa resta da accertare.
+
+Per rileggere il codice storico senza cambiare la versione in uso, eseguire `git show 8436116:telemetry_server.py` nel repository Rover e `git show c402bc5:hub/autopilota.html` nel repository HP. Un pull di `main` segue gli aggiornamenti successivi.
+
 ### 16 dicembre 2026 — Risolta la dipendenza della guida dalla freschezza video in Autopilota
 
 Con HP `1e1bd35` e Rover `69a636e`, Autopilota usa WebRTC senza importare il radiocomando sperimentale. Solo nella pagina Prova video WebRTC un fotogramma vecchio di almeno 1 secondo può provocare il rilascio del comando attivo. Autopilota mantiene STOP e la supervisione del collegamento di guida. La prova dell’operatore ha confermato una marcia molto più regolare. Restano brevi cali occasionali da diagnosticare. La causa del saltellamento precedente non è stata isolata.
