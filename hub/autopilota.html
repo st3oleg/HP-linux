@@ -312,6 +312,13 @@
                 </div>
                 <div id="command-latency-detail" class="text-[8px] text-slate-500" title="La stima dell'andata usa (RTT - elaborazione rover) / 2 e presume una rete simmetrica. Il riscontro conferma la chiamata al driver, non l'inizio del movimento fisico delle ruote.">RTT -- ms · elaborazione rover -- ms</div>
             </div>
+            <div id="drive-log" hidden class="border-t border-slate-800 pt-1 text-[10px]">
+                <div class="flex items-center justify-between">
+                    <span class="text-emerald-300">● Log locale</span>
+                    <button type="button" id="mark-drop" class="rounded bg-amber-900 px-2 py-1 text-amber-100">Segna calo (0)</button>
+                    <button type="button" id="save-log" class="rounded bg-sky-900 px-2 py-1 text-sky-100">Scarica JSON</button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -469,6 +476,44 @@
 
         // --- AVVIO STREAMING VIDEO ---
         const videoOptions = new URLSearchParams(location.search);
+        // Solo memoria del browser. Nessun timer, richiesta o accesso al socket.
+        function createDriveLog() {
+            const ring = new Array(6000);
+            const started = Date.now();
+            const origin = performance.now();
+            let total = 0, marks = 0;
+            function record(event, fields = {}) {
+                try {
+                    const ms = Math.round(performance.now() - origin);
+                    ring[total % ring.length] = {ms, event, camera: currentMainCam, ...fields};
+                    total++;
+                } catch (error) {
+                    console.warn('Campione diagnostico ignorato', error);
+                }
+            }
+            function snapshot() {
+                const first = Math.max(0, total - ring.length);
+                const events = Array.from({length: total - first}, (_, i) => ring[(first + i) % ring.length]);
+                return {schema: 'terminator-autopilota-v1', started_utc: new Date(started).toISOString(),
+                    discarded: first, events};
+            }
+            const mark = document.getElementById('mark-drop');
+            mark.onclick = () => {
+                record('marker', {number: ++marks});
+                mark.textContent = 'Segna calo (' + marks + ')';
+            };
+            document.getElementById('save-log').onclick = () => {
+                const file = new Blob([JSON.stringify(snapshot())], {type: 'application/json'});
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(file);
+                link.download = 'autopilota-' + new Date().toISOString().replaceAll(':', '-') + '.json';
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+            };
+            document.getElementById('drive-log').hidden = false;
+            return record;
+        }
+        const logDrive = videoOptions.get('diagnostica') === '1' ? createDriveLog() : null;
         let stopVideo, videoKey, retryImage;
         function closeVideo() {
             stopVideo?.();
@@ -496,6 +541,7 @@
                 let start, count;
                 stopVideo = watchCamera(player, endpoint, {
                     onStatus(message) {
+                        logDrive?.('webrtc', {status: message || 'playing'});
                         placeholder.querySelector('p').textContent = message;
                         placeholder.classList.toggle('hidden', !message);
                         player.classList.toggle('invisible', !!message);
@@ -505,10 +551,12 @@
                         if (start === undefined) { start = now; count = frame.presentedFrames; }
                         if (now - start < 1000) return;
                         const age = frame.expectedDisplayTime - frame.captureTime;
-                        console.info('WebRTC', videoKey, {
+                        const stats = {
                             fps: (frame.presentedFrames - count) * 1000 / (now - start),
                             captureToDisplayMs: age >= 0 ? age : null
-                        });
+                        };
+                        logDrive?.('video', stats);
+                        console.info('WebRTC', videoKey, stats);
                         start = now;
                         count = frame.presentedFrames;
                     }
@@ -516,6 +564,7 @@
                 return;
             }
             const image = document.getElementById('fpv-video');
+            logDrive?.('mjpeg');
             image.src = cameraUrl(videoKey, 'stream') + '?t=' + Date.now();
             image.classList.remove('hidden');
             placeholder.classList.add('hidden');
@@ -598,6 +647,7 @@
             ws = new WebSocket(wsUrl);
 
             ws.onopen = () => {
+                logDrive?.('ws_open');
                 dot.className = "w-2 h-2 rounded-full bg-emerald-400";
                 statusTxt.innerText = "ONLINE";
                 statusTxt.className = "text-[10px] font-bold text-emerald-400";
@@ -634,6 +684,9 @@
                     }
                     else if (data.type === "command_ack") {
                         const pending = pendingCommands.get(data.command_id);
+                        logDrive?.('ack', {id: data.command_id, accepted: data.accepted,
+                            rtt_ms: pending ? performance.now() - pending.sentAt : null,
+                            server_ms: data.server_process_ms});
                         if (!pending) return;
                         clearTimeout(pending.timeout);
                         pendingCommands.delete(data.command_id);
@@ -653,6 +706,18 @@
                         }
                     }
                     else if (data.type === "telemetry") {
+                        if (logDrive && data.motors) {
+                            const m = data.motors;
+                            logDrive('sample', {
+                                rover_ms: data.timestamp, loop_delay_ms: data.loop_delay_ms,
+                                target_pct: [m.left_pct, m.right_pct], trim_pct: m.trim_pct,
+                                trimmed_pct: m.trimmed_target_pct, ramp_pct: m.ramp_base_pct,
+                                driver_pct: [m.driver_left_pct, m.driver_right_pct],
+                                requested_us: [m.left_us, m.right_us],
+                                last_command: m.last_command, command_age_s: m.command_age_seconds,
+                                dry_run: m.dry_run, actuator_available: m.actuator_available
+                            });
+                        }
                         // PING in Autopilota indica sempre l'età della telemetria.
                         if (data.timestamp) {
                             document.getElementById('ping-text').innerText = Math.max(1, Date.now() - data.timestamp);
@@ -801,6 +866,7 @@
 
             ws.onclose = () => {
                 clearMotorTurn();
+                logDrive?.('ws_close');
                 renderHeading(null);
                 roverMarker?.remove();
                 roverLastCoord = null;
@@ -816,6 +882,7 @@
         setInterval(() => {
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: "heartbeat" }));
+                logDrive?.('heartbeat_sent');
             }
         }, 800);
 
@@ -836,6 +903,7 @@
             motorTurn = direction;
             if (ws?.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({type: 'motor_turn', direction}));
+                logDrive?.('turn', {direction});
             }
         }
 
@@ -903,6 +971,7 @@
             }, 3000);
             pendingCommands.set(commandId, { sentAt, timeout });
             ws.send(JSON.stringify({ ...message, command_id: commandId }));
+            logDrive?.('command', {id: commandId, command: message.cmd ?? message.type});
         }
 
         function triggerStop() {

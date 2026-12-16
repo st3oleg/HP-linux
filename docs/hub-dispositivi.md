@@ -144,8 +144,22 @@ Sono stati osservati il socket del Rover in ascolto dopo il riavvio, l'attivazio
 
 ## Video di Autopilota
 
+### 16 dicembre 2026 — Risolta la dipendenza della guida dalla freschezza video in Autopilota
+
+Con HP `1e1bd35` e Rover `69a636e`, Autopilota usa WebRTC senza importare il radiocomando sperimentale. Solo nella pagina Prova video WebRTC un fotogramma vecchio di almeno 1 secondo può provocare il rilascio del comando attivo. Autopilota mantiene STOP e la supervisione del collegamento di guida. La prova dell’operatore ha confermato una marcia molto più regolare. Restano brevi cali occasionali da diagnosticare. La causa del saltellamento precedente non è stata isolata.
+
 Il browser contatta MediaMTX sul Rover via HTTPS 8443 (WHEP) e UDP 8189. Servono entrambi i percorsi usb1 e usb2. Ricostruisci l’immagine HP con lo script autopilota-video.js. Il player riceve soltanto video e non apre il radiocomando della pagina di prova. Il canale /ws resta quello di Autopilota. Un errore del video ritenta solo la sessione video. Se l’immagine si blocca il comando di marcia può restare attivo. Non dedurre lo stato dei motori dall’immagine.
 
 Per controllare FPS, stima di latenza e telemetria nella console del browser apri `/autopilota.html?diagnostica=1`. Per usare il trasporto precedente apri `/autopilota.html?video=mjpeg` a veicolo fermo. L’acquisizione delle webcam si configura sul Rover. Il browser senza supporto WebRTC o requestVideoFrameCallback usa MJPEG. La CSI resta MJPEG.
+
+### Registro passivo della trazione
+
+Apri Autopilota con `?diagnostica=1` nella sola scheda di guida. La dicitura **Log locale** indica che il browser conserva gli ultimi 6.000 eventi in memoria. La raccolta usa il WebSocket e le statistiche video già presenti. Non invia richieste aggiuntive al Raspberry e non registra immagini o coordinate.
+
+Premi **Segna calo** appena percepisci un’anomalia, se puoi farlo in sicurezza. Il marcatore indica il momento del clic. Per l’analisi considera anche i secondi precedenti. A Rover fermo premi **Scarica JSON** prima di ricaricare o chiudere la scheda. Il download conserva il registro in memoria fino al ricambio degli eventi. Il campo `discarded` conta gli eventi già sovrascritti.
+
+Nel file, `ms` è il tempo monotono in millisecondi dall’avvio del registro sul browser. `rover_ms` è l’ora del Raspberry in millisecondi Unix. Confronta gli intervalli sullo stesso orologio. I campioni `sample` riportano le coppie [SX, DX] prima e dopo trim, rampa e uscita software. `requested_us` è la durata richiesta degli impulsi. `heartbeat_sent` attesta solo l’invio lato browser. Gli eventi `command`, `ack`, `turn`, `ws_close`, `webrtc` e `video` aiutano a ricostruire la sequenza attorno a ogni `marker`.
+
+La telemetria a circa 5 Hz può perdere cali brevi. Il ritardo `loop_delay_ms` riguarda il risveglio della telemetria, non misura l’utilizzo CPU. Il log non misura il PWM fisico né la potenza elettrica.
 
 Verifica offline con `node --test tests/autopilota-video.test.cjs`. Il browser, la rete e i fotogrammi sono simulati.

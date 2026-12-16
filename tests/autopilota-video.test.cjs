@@ -10,6 +10,7 @@ function setup(search = '') {
     const sent = [], peers = [], requests = [], intervals = new Map(), timers = new Map();
     const events = {}, elements = new Map();
     class Element {
+        matches(){ return false; }
         style = {};
         classList = {add(){}, remove(){}, toggle(){}};
         addEventListener(){}
@@ -44,7 +45,7 @@ function setup(search = '') {
     }
     let clock = 1;
     const context = vm.createContext({
-        performance: {now: () => clock}, console, URLSearchParams, URL, AbortController, AbortSignal,
+        performance: {now: () => clock}, console, URLSearchParams, URL, Blob, AbortController, AbortSignal,
         location: {search, hostname:'hp'}, document, HTMLVideoElement: Element,
         localStorage: {getItem:()=>null}, RTCPeerConnection:Peer,
         TERMINATOR_CONFIG:{sharedMap:true, roverHttpsOrigin:'https://rover'},
@@ -65,6 +66,47 @@ function setup(search = '') {
     return {sent, peers, requests, intervals, timers, events, elements, run, advance:ms=>clock+=ms};
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('il log resta locale, limitato e indipendente da STOP e dal flusso', async () => {
+    assert.equal(setup().run('logDrive'), null);
+    const s = setup('?diagnostica=1');
+    await settle();
+    s.run(`
+        WebSocket = class {
+            static OPEN = 1;
+            constructor() { return socket; }
+        };
+        console = {...console, debug(){}, info(){}, error(e, err){throw err}};
+        connectWebSocket();
+        document.createElement = () => ({ click(){ globalThis.download = this.href; } });
+    `);
+    const sample = {type:'telemetry', timestamp:1234, loop_delay_ms:2, gps:{lat:45,lon:12},
+        motors:{driver_left_pct:50,driver_right_pct:50,left_us:1750,right_us:1750}};
+    s.run('ws.onmessage({data:'+JSON.stringify(JSON.stringify(sample))+'})');
+    s.intervals.get(800)();
+    s.advance(200);
+    s.elements.get('mark-drop').onclick();
+    s.events.keydown({key:' ',preventDefault(){}});
+    const save = async () => {
+        s.elements.get('save-log').onclick();
+        const url = s.run('download');
+        const data = await require('node:buffer').resolveObjectURL(url).text();
+        URL.revokeObjectURL(url);
+        return JSON.parse(data);
+    };
+    const log = await save();
+    assert.deepEqual(log.events.find(e=>e.event==='sample').requested_us,[1750,1750]);
+    assert.equal(log.events.find(e=>e.event==='marker').ms,200);
+    assert.ok(!JSON.stringify(log).includes('"gps"'));
+    s.run("for(let i=0;i<6002;i++) logDrive('sample',{i})");
+    const full = await save();
+    assert.equal(full.events.length,6000);
+    assert.equal(full.events[0].i,2);
+    assert.equal(full.discarded,log.events.length+2);
+    assert.deepEqual(s.sent.map(m=>m.type),['heartbeat','stop']);
+    assert.deepEqual(s.requests,['POST https://rover:8443/usb1/whep']);
+    assert.equal(s.peers.length,1);
+});
 
 test('WebRTC, blocco, cambio, errore e ripresa non inviano comandi di trazione', async () => {
     const s = setup();
