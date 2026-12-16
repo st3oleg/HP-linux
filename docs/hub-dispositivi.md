@@ -14,7 +14,7 @@ L'HP Ubuntu ospita le pagine web e i dati condivisi. Sul Lenovo apri [Hub dispos
 | Registrazioni | `/registrazioni.html` | Consultazione, download e sincronizzazione delle missioni. |
 | Gestione | `/gestione.html` | Scelta, modifica ed eliminazione delle tracce, gestione geofence e conferma della coppia per Riproduzione. |
 | Riproduzione | `/riproduzione.html` | Quattro riquadri ridimensionabili per mappa con prua, Vista di guida, comandi motori e guida supervisionata. |
-| Autopilota | `/autopilota.html` | Plancia di teleoperazione, video e salvataggio delle missioni. |
+| Autopilota | `/autopilota.html` | Teleoperazione con WebRTC sulla USB principale, snapshot secondari e salvataggio delle missioni. |
 
 Il vecchio indirizzo HP `/missioni.html` reindirizza a Registrazioni. I segnalibri di Vigneto devono usare `/vigneto.html`. Il server locale del PC continua a generare i mondi Webots dai rilievi esportati. Le pagine Camera singole restano strumenti di prova sul Rover. La vecchia plancia del Rover rimane disponibile finché il collaudo della plancia HP è completo.
 
@@ -141,3 +141,11 @@ L'archivio PostgreSQL e i dati `mapdata` stanno nei volumi dell'HP. Le missioni,
 Il **2 dicembre 2026, nel pomeriggio**, l'operatore ha riportato il primo giro ad anello chiuso all'incirca con Riproduzione dall'HP. [Codice 0 di inizio dicembre](https://github.com/st3oleg/boyz-terminator/blob/main/docs/codice-0-inizio-dicembre.md)
 
 Sono stati osservati il socket del Rover in ascolto dopo il riavvio, l'attivazione tramite `/healthz` con HTTP 200 e la migrazione delle 10 missioni. La raccolta Scatter, l'ordine dei marcatori e le rotte della plancia sono stati verificati in locale con dati simulati o controlli del codice. Resta da confermare sui dispositivi il collaudo congiunto della plancia HTTPS, dei video disponibili, della disconnessione con arresto e della raccolta Scatter. A Rover fermo e con GNSS valido continuo, una prova live di 30 secondi deve produrre circa 30 campioni. La rimozione delle pagine legacy del Rover resta successiva al collaudo.
+
+## Video di Autopilota
+
+Il browser contatta MediaMTX sul Rover via HTTPS 8443 (WHEP) e UDP 8189. Servono entrambi i percorsi usb1 e usb2. Ricostruisci l’immagine HP con lo script autopilota-video.js. Il player riceve soltanto video e non apre il radiocomando della pagina di prova. Il canale /ws resta quello di Autopilota. Un errore del video ritenta solo la sessione video. Se l’immagine si blocca il comando di marcia può restare attivo. Non dedurre lo stato dei motori dall’immagine.
+
+Per controllare FPS, stima di latenza e telemetria nella console del browser apri `/autopilota.html?diagnostica=1`. Per usare il trasporto precedente apri `/autopilota.html?video=mjpeg` a veicolo fermo. L’acquisizione delle webcam si configura sul Rover. Il browser senza supporto WebRTC o requestVideoFrameCallback usa MJPEG. La CSI resta MJPEG.
+
+Verifica offline con `node --test tests/autopilota-video.test.cjs`. Il browser, la rete e i fotogrammi sono simulati.

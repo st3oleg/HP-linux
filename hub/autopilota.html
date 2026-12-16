@@ -6,6 +6,7 @@
     <title>Autopilota · Terminator</title>
    
     <script src="runtime-config.js"></script>
+    <script src="/autopilota-video.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script> tailwind.config = { darkMode: 'class', } </script>
    
@@ -122,7 +123,8 @@
 
     <!-- SFONDO STREAMING VIDEO PRINCIPALE -->
     <div class="absolute inset-0 z-0 flex items-center justify-center bg-black">
-        <img id="fpv-video" src="" alt="Camera Stream" class="w-full h-full object-contain aspect-video hidden" onerror="onStreamError()" />
+        <video id="fpv-rtc" autoplay muted playsinline class="absolute inset-0 w-full h-full object-contain invisible"></video>
+        <img id="fpv-video" alt="Camera Stream" class="w-full h-full object-contain aspect-video hidden" onerror="onStreamError()" />
         <div id="video-placeholder" class="text-center p-6 flex flex-col items-center gap-2">
             <span class="text-4xl animate-pulse">🤖</span>
             <div class="font-bold text-slate-300 text-sm">POSTAZIONE TERMINATOR FPV</div>
@@ -466,26 +468,70 @@
         }
 
         // --- AVVIO STREAMING VIDEO ---
+        const videoOptions = new URLSearchParams(location.search);
+        let stopVideo, videoKey, retryImage;
+        function closeVideo() {
+            stopVideo?.();
+            stopVideo = videoKey = undefined;
+            clearTimeout(retryImage);
+            const image = document.getElementById('fpv-video');
+            image.removeAttribute('src');
+            image.classList.add('hidden');
+            document.getElementById('fpv-rtc').classList.add('invisible');
+        }
+
         function initVideoStream() {
             if (currentMainCam === "csi" && !csiEnabled) return;
             if (config.sharedMap && !config.roverHttpsOrigin) return;
-            const fpvVideo = document.getElementById('fpv-video');
+            if (videoKey === currentMainCam) return;
+            closeVideo();
+            videoKey = currentMainCam;
             const placeholder = document.getElementById('video-placeholder');
-            fpvVideo.src = `${cameraUrl(currentMainCam, 'stream')}?t=${Date.now()}`;
-            fpvVideo.classList.remove('hidden');
-            if (placeholder) placeholder.classList.add('hidden');
+            if (config.sharedMap && videoKey !== 'csi' && videoOptions.get('video') !== 'mjpeg'
+                && typeof watchCamera === 'function' && window.RTCPeerConnection
+                && HTMLVideoElement.prototype.requestVideoFrameCallback) {
+                const player = document.getElementById('fpv-rtc');
+                const endpoint = new URL('/' + videoKey + '/whep', config.roverHttpsOrigin);
+                endpoint.port = '8443';
+                let start, count;
+                stopVideo = watchCamera(player, endpoint, {
+                    onStatus(message) {
+                        placeholder.querySelector('p').textContent = message;
+                        placeholder.classList.toggle('hidden', !message);
+                        player.classList.toggle('invisible', !!message);
+                    },
+                    onFrame(now, frame) {
+                        if (!videoOptions.has('diagnostica')) return;
+                        if (start === undefined) { start = now; count = frame.presentedFrames; }
+                        if (now - start < 1000) return;
+                        const age = frame.expectedDisplayTime - frame.captureTime;
+                        console.info('WebRTC', videoKey, {
+                            fps: (frame.presentedFrames - count) * 1000 / (now - start),
+                            captureToDisplayMs: age >= 0 ? age : null
+                        });
+                        start = now;
+                        count = frame.presentedFrames;
+                    }
+                });
+                return;
+            }
+            const image = document.getElementById('fpv-video');
+            image.src = cameraUrl(videoKey, 'stream') + '?t=' + Date.now();
+            image.classList.remove('hidden');
+            placeholder.classList.add('hidden');
         }
 
         function onStreamError() {
-            if (config.sharedMap && !config.roverHttpsOrigin) return;
-            const fpvVideo = document.getElementById('fpv-video');
+            if (!videoKey || stopVideo) return;
+            closeVideo();
             const placeholder = document.getElementById('video-placeholder');
-            fpvVideo.classList.add('hidden');
-            if (placeholder) placeholder.classList.remove('hidden');
-            setTimeout(() => {
-                initVideoStream();
-            }, 2500);
+            placeholder.querySelector('p').textContent = 'Riconnessione MJPEG…';
+            placeholder.classList.remove('hidden');
+            retryImage = setTimeout(initVideoStream, 2500);
         }
+
+        window.addEventListener('pagehide', closeVideo);
+        window.addEventListener('pageshow', event => { if (event.persisted) initVideoStream(); });
 
         // --- WEBSOCKET TELEMETRIA & COMANDI ---
         function renderHeading(imu) {
@@ -612,6 +658,9 @@
                             document.getElementById('ping-text').innerText = Math.max(1, Date.now() - data.timestamp);
                         }
 
+                        if (videoOptions.has('diagnostica')) {
+                            console.debug('Trazione', data.timestamp, data.motors, data.loop_delay_ms);
+                        }
                         // Motori MDDS30
                         if (data.motors) {
                             const sx = data.motors.driver_left_pct ?? data.motors.left_pct ?? 0;

@@ -5,7 +5,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY hub/app.py hub/dashboard.html hub/dashboard-background.png hub/collect_base.py .
 COPY schemas/hub-event-v1.schema.json ./schema.json
 COPY hub/map_store.py hub/index.html hub/impostazioni_widgets.html hub/scatter_analysis.html .
-COPY hub/recordings.py hub/vigneto.html hub/vineyard.js hub/registrazioni.html hub/riproduzione.html hub/riproduzione.js hub/autopilota.html .
+COPY hub/recordings.py hub/vigneto.html hub/vineyard.js hub/registrazioni.html hub/riproduzione.html hub/riproduzione.js hub/autopilota.html hub/autopilota-video.js .
 COPY hub/replay-control-worker.js hub/replay-lap-area.js .
 COPY hub/prova-video-ws.html hub/prova-video-ws.js .
 COPY hub/prova-video-webrtc.html hub/prova-video-webrtc.js hub/video-trial.js .

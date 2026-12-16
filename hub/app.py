@@ -189,6 +189,10 @@ def create_app():
         autopilot_config={"hubWebOrigin": hub_web_origin, "roverHttpsOrigin": rover_https_origin if teleop_rover else ""},
     )
 
+    @app.get("/autopilota-video.js")
+    def autopilota_video():
+        return send_file(HERE / "autopilota-video.js")
+
     @app.get("/autopilota.html")
     def autopilota():
         return send_file(HERE / "autopilota.html")
