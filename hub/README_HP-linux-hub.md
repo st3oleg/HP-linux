@@ -38,6 +38,7 @@ In **Registrazioni**, **Sincronizza nuove missioni** importa il JSON delle sessi
 - [requirements.txt](requirements.txt)
 - [riproduzione.html](riproduzione.html)
 - [riproduzione.js](riproduzione.js)
+- [plancia-gcs-worker.js](plancia-gcs-worker.js) gestisce WebSocket e presenza GCS per Plancia.
 - [scatter_analysis.html](scatter_analysis.html)
 - [setup_base.py](setup_base.py)
 - [setup_demo.py](setup_demo.py)

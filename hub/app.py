@@ -193,6 +193,10 @@ def create_app():
     def plancia():
         return send_file(HERE / "plancia.html")
 
+    @app.get("/plancia-gcs-worker.js")
+    def plancia_gcs_worker():
+        return send_file(HERE / "plancia-gcs-worker.js")
+
     @app.get("/autopilota.html")
     def legacy_autopilota():
         return redirect("/plancia.html")

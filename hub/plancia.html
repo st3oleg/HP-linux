@@ -569,37 +569,49 @@
             const dot = document.getElementById('conn-dot');
             const statusTxt = document.getElementById('conn-status');
 
-            ws = new WebSocket(wsUrl, gcsProtocol);
+            let worker;
+            let pagePulseTimer;
+            const socket = {
+                readyState: WebSocket.CONNECTING,
+                send: payload => worker.postMessage({kind: 'command', payload}),
+                reportPage: () => worker.postMessage({
+                    kind: 'page', visible: !document.hidden,
+                    sentAt: performance.timeOrigin + performance.now(),
+                }),
+                close: () => {
+                    socket.readyState = WebSocket.CLOSING;
+                    clearInterval(pagePulseTimer);
+                    worker.postMessage({kind: 'close'});
+                },
+            };
+            ws = socket;
             takeoverRequested = takeoverComplete = false;
             presenceUntil = 0;
             refreshMotorControls();
 
-            ws.onopen = () => {
-                if (ws.protocol !== gcsProtocol) {
-                    ws.close();
-                    return;
-                }
+            function onOpen() {
+                socket.readyState = WebSocket.OPEN;
                 dot.className = "w-2 h-2 rounded-full bg-emerald-400";
                 statusTxt.innerText = "ONLINE";
                 statusTxt.className = "text-[10px] font-bold text-emerald-400";
                
                 sendCameraImagePreset();
-            };
+            }
 
-            ws.onmessage = (event) => {
+            function onFrame(data, receivedAt) {
                 try {
-                    const data = JSON.parse(event.data);
                     if (data.type === "gcs_presence") {
-                        if (document.hidden) return;
-                        ws.send(JSON.stringify({type: 'gcs_hold', challenge: data.challenge}));
-                        presenceUntil = performance.now() + 2000;
+                        const deadline = receivedAt - performance.timeOrigin + 2000;
+                        const remaining = deadline - performance.now();
+                        if (document.hidden || remaining <= 0) return;
+                        presenceUntil = deadline;
                         clearTimeout(presenceTimer);
                         statusTxt.textContent = 'ONLINE';
                         presenceTimer = setTimeout(() => {
                             statusTxt.textContent = 'PRESENZA IN ATTESA';
                             clearMotorTurn();
                             refreshMotorControls();
-                        }, 2000);
+                        }, remaining);
                         requestTakeover();
                         refreshMotorControls();
                     }
@@ -799,9 +811,13 @@
                 } catch(e) {
                     console.error("Errore frame:", e);
                 }
-            };
+            }
 
-            ws.onclose = () => {
+            function onClose() {
+                if (ws !== socket) return;
+                ws = null;
+                clearInterval(pagePulseTimer);
+                worker?.terminate();
                 clearTimeout(presenceTimer);
                 takeoverComplete = false;
                 presenceUntil = 0;
@@ -817,7 +833,26 @@
                 statusTxt.innerText = "OFFLINE";
                 statusTxt.className = "text-[10px] font-bold text-red-400";
                 setTimeout(connectWebSocket, 1500);
-            };
+            }
+
+            try {
+                worker = new Worker('/plancia-gcs-worker.js?v=1');
+                worker.onmessage = ({data}) => {
+                    if (ws !== socket) return;
+                    if (data.kind === 'closed') onClose();
+                    else if (socket.readyState !== WebSocket.CLOSING) {
+                        if (data.kind === 'open') onOpen();
+                        else if (data.kind === 'frame') onFrame(data.frame, data.receivedAt);
+                    }
+                };
+                worker.onerror = worker.onmessageerror = onClose;
+                socket.reportPage();
+                worker.postMessage({kind: 'connect', url: wsUrl, protocol: gcsProtocol});
+                pagePulseTimer = setInterval(socket.reportPage, 250);
+            } catch (error) {
+                console.error('Collegamento GCS Plancia:', error);
+                onClose();
+            }
         }
 
         // --- COMANDI MOTORI ---
@@ -847,8 +882,12 @@
         }
 
         window.addEventListener('blur', clearMotorTurn);
-        window.addEventListener('pagehide', clearMotorTurn);
+        window.addEventListener('pagehide', () => {
+            clearMotorTurn();
+            ws?.close();
+        });
         document.addEventListener('visibilitychange', () => {
+            ws?.reportPage();
             if (document.hidden) {
                 presenceUntil = 0;
                 clearMotorTurn();

@@ -7,6 +7,7 @@ COPY schemas/hub-event-v1.schema.json ./schema.json
 COPY hub/map_store.py hub/index.html hub/impostazioni_widgets.html hub/scatter_analysis.html .
 COPY hub/recordings.py hub/vigneto.html hub/vineyard.js hub/registrazioni.html hub/riproduzione.html hub/riproduzione.js hub/plancia.html hub/autopilota-video.js hub/autopilota-icon.jpg .
 COPY hub/replay-control-worker.js hub/replay-lap-area.js .
+COPY hub/plancia-gcs-worker.js .
 COPY hub/prova-video-ws.html hub/prova-video-ws.js .
 COPY hub/prova-video-webrtc.html hub/prova-video-webrtc.js hub/video-trial.js .
 COPY hub/guidance-view.js hub/guidance-chassis.json .
