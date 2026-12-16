@@ -15,15 +15,15 @@ def main():
     parser.add_argument("hub_url", help="URL HTTPS completo di /api/v1/events")
     parser.add_argument("--output", type=Path, help="Nuovo file credenziali per il Rover")
     links = parser.add_mutually_exclusive_group()
-    links.add_argument("--dashboard-url", help="URL diretto della pagina /autopilota.html del Rover")
+    links.add_argument("--dashboard-url", help="URL diretto della pagina /plancia.html del Rover")
     links.add_argument("--clear-dashboard-url", action="store_true", help="Rimuove il collegamento")
     args = parser.parse_args()
     if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/api/v1/events", args.hub_url):
         parser.error("Usa un URL HTTPS che termini con /api/v1/events")
     if args.dashboard_url:
         page = args.dashboard_url
-        if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/autopilota\.html", page):
-            parser.error("La pagina Rover deve usare HTTP o HTTPS e terminare con /autopilota.html")
+        if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/(?:plancia|autopilota|automatico)\.html", page):
+            parser.error("La pagina Rover deve usare HTTP o HTTPS e terminare con /plancia.html")
         try:
             if urlsplit(page).port == 0:
                 raise ValueError
@@ -34,7 +34,7 @@ def main():
         lines, devices = load_config(path)
         token = register(devices, args.device_id, "rover")
         if args.dashboard_url:
-            devices[args.device_id]["dashboard_url"] = args.dashboard_url
+            devices[args.device_id]["dashboard_url"] = urlsplit(args.dashboard_url)._replace(path="/plancia.html").geturl()
         elif args.clear_dashboard_url:
             devices[args.device_id].pop("dashboard_url", None)
         if args.output is not None and args.output.exists():

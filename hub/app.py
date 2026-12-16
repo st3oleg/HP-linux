@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from pathlib import Path
 
 import psycopg
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, jsonify, redirect, request, send_file
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -189,9 +189,13 @@ def create_app():
         autopilot_config={"hubWebOrigin": hub_web_origin, "roverHttpsOrigin": rover_https_origin if teleop_rover else ""},
     )
 
+    @app.get("/plancia.html")
+    def plancia():
+        return send_file(HERE / "plancia.html")
+
     @app.get("/autopilota.html")
-    def autopilota():
-        return send_file(HERE / "autopilota.html")
+    def legacy_autopilota():
+        return redirect("/plancia.html")
 
     @app.get("/autopilota-video.js")
     def autopilota_video():
@@ -211,7 +215,7 @@ def create_app():
         page = device.get("dashboard_url")
         if device.get("device_type") != "rover" or not isinstance(page, str):
             return jsonify(error="page_unconfigured"), 404
-        if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/autopilota\.html", page):
+        if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/(?:plancia|autopilota|automatico)\.html", page):
             return jsonify(error="page_unconfigured"), 404
         if teleop_rover != device_id:
             return jsonify(error="teleop_unconfigured"), 503
@@ -238,7 +242,7 @@ def create_app():
             connection.request("HEAD", "/healthz")
             with connection.getresponse() as response:
                 if response.status == 200:
-                    return jsonify(status="ready", page_url=hub_web_origin + "/autopilota.html")
+                    return jsonify(status="ready", page_url=hub_web_origin + "/plancia.html")
                 if response.status == 404:
                     return jsonify(error="rover_health_missing"), 502
                 return jsonify(error="rover_not_ready"), 502

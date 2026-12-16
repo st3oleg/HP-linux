@@ -14,7 +14,7 @@ L'HP Ubuntu ospita le pagine web e i dati condivisi. Sul Lenovo apri [Hub dispos
 | Registrazioni | `/registrazioni.html` | Consultazione, download e sincronizzazione delle missioni. |
 | Gestione | `/gestione.html` | Scelta, modifica ed eliminazione delle tracce, gestione geofence e conferma della coppia per Riproduzione. |
 | Riproduzione | `/riproduzione.html` | Quattro riquadri ridimensionabili per mappa con prua, Vista di guida, comandi motori e guida supervisionata. |
-| Autopilota | `/autopilota.html` | Plancia di teleoperazione, video e salvataggio delle missioni. |
+| Plancia | `/plancia.html` | Plancia di teleoperazione, video e salvataggio delle missioni. |
 
 Il vecchio indirizzo HP `/missioni.html` reindirizza a Registrazioni. I segnalibri di Vigneto devono usare `/vigneto.html`. Il server locale del PC continua a generare i mondi Webots dai rilievi esportati. Le pagine Camera singole restano strumenti di prova sul Rover. La vecchia plancia del Rover rimane disponibile finché il collaudo della plancia HP è completo.
 
@@ -116,7 +116,7 @@ Prima controlla i file nell'archivio HP. Ripeti il blocco aggiungendo `--move` s
 | Stato FIX diverso fra plancia e mappa | Sull'HP confronta `curl -fsS http://100.73.187.83:8080/api/map/telemetry` e `curl -fsS http://127.0.0.1:8090/api/v1/map/state`. Cerca `source: live`, `rtk_status` e l'età del fix. |
 | Plancia HP offline o video assente | Verifica l'origine HTTPS configurata, le route Serve sul Rover e i due indirizzi della porta 8080. Controlla separatamente la presenza delle camere collegate. |
 | Riproduzione bloccata o arrestata | Leggi il requisito evidenziato e **Motivo blocco**. Sul Raspberry cerca `[REPLAY]` nel journal di `terminator-rover.service` per vedere motivi di arresto, età dei sensori o tempi della risposta del browser. |
-| Comandi manuali ricevuti e motori fermi | Verifica lo stato della sicura fisica dei motori. In `automatico.html` verifica anche che il Rover abbia confermato il rilascio della trazione. |
+| Comandi manuali ricevuti e motori fermi | Verifica lo stato della sicura fisica dei motori. In `plancia.html` verifica anche che il Rover abbia confermato il rilascio della trazione. |
 | Uplink Base HTTP 401 | Verifica le credenziali dell'invio Rover → Base. L'uplink alla Base e la telemetria diretta della mappa HP sono collegamenti distinti. |
 
 ## Punto di ripresa per la web app

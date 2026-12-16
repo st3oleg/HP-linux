@@ -139,7 +139,7 @@ function render(device) {
     try {
       const url = new URL(device.dashboard_url);
       if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
-          && url.pathname === '/autopilota.html' && !url.search && !url.hash) {
+          && ['/plancia.html', '/autopilota.html', '/automatico.html'].includes(url.pathname) && !url.search && !url.hash) {
         const pending = opening.has(device.device_id);
         const button = element('button', pending ? 'Attendo il Rover…' : 'Apri la pagina del Rover');
         button.type = 'button';

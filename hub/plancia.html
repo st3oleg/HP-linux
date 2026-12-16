@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Autopilota · Terminator</title>
+    <title>Plancia · Terminator</title>
    
     <script src="runtime-config.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
@@ -237,6 +237,7 @@
         <div class="rover-header-end">
             <span id="conn-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-yellow-400"></span>
             <span id="conn-status" role="status">Avvio…</span>
+            <span id="traction-status" role="status">Attendo il Rover</span>
             <select id="display-mode" aria-label="Modalità della plancia" title="Mostra o nasconde le descrizioni dei comandi">
                 <option value="minimal">Minimale</option><option value="detailed">Dettagliata</option>
             </select>
@@ -381,8 +382,8 @@
             <span>🛑</span> <span>E-STOP</span>
         </button>
 
-        <button id="btn-arm" onclick="toggleDryRun()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] rounded-xl border border-emerald-400 transition flex items-center gap-1 shadow-lg">
-            <span>⚡</span> <span id="arm-btn-text">MOTORI ARMATI</span>
+        <button id="btn-arm" onclick="toggleDryRun()" disabled class="px-3 py-2 bg-slate-800 text-white font-bold text-[10px] rounded-xl border border-slate-500 transition flex items-center gap-1 shadow-lg">
+            <span>⚡</span> <span id="arm-btn-text">STATO MOTORI IN ATTESA</span>
         </button>
     </div>
 
@@ -400,7 +401,12 @@
         let ws = null;
         let currentMotorTrim = 0;
         let motorTrimStatusOverride = false;
-        let isDryRun = false;
+        const gcsProtocol = 'terminator-gcs-v1';
+        let isDryRun;
+        let takeoverRequested = false;
+        let takeoverComplete = false;
+        let presenceUntil = 0;
+        let presenceTimer;
         let isRecording = false;
         let canSaveRecord = false;
         let isSavingRecord = false;
@@ -539,6 +545,20 @@
             badge.className = 'text-[8px] font-black tracking-wider';
         }
 
+        function requestTakeover() {
+            if (takeoverRequested || document.hidden || !document.hasFocus()
+                || ws?.readyState !== WebSocket.OPEN || performance.now() >= presenceUntil) return;
+            takeoverRequested = true;
+            document.getElementById('traction-status').textContent = 'Attendo il rilascio da Riproduzione…';
+            ws.send(JSON.stringify({type: 'automatico_takeover'}));
+        }
+
+        function refreshMotorControls() {
+            const enabled = canStartMotorCommand();
+            document.querySelectorAll('[data-motor-step], [data-motor-turn]').forEach(button => { button.disabled = !enabled; });
+            document.getElementById('btn-arm').disabled = !enabled || typeof isDryRun !== 'boolean';
+        }
+
         function connectWebSocket() {
             const loc = window.location;
             const wsProtocol = loc.protocol === "https:" ? "wss://" : "ws://";
@@ -549,22 +569,50 @@
             const dot = document.getElementById('conn-dot');
             const statusTxt = document.getElementById('conn-status');
 
-            ws = new WebSocket(wsUrl);
+            ws = new WebSocket(wsUrl, gcsProtocol);
+            takeoverRequested = takeoverComplete = false;
+            presenceUntil = 0;
+            refreshMotorControls();
 
             ws.onopen = () => {
+                if (ws.protocol !== gcsProtocol) {
+                    ws.close();
+                    return;
+                }
                 dot.className = "w-2 h-2 rounded-full bg-emerald-400";
                 statusTxt.innerText = "ONLINE";
                 statusTxt.className = "text-[10px] font-bold text-emerald-400";
                
-                ws.send(JSON.stringify({ type: "set_dry_run", enabled: isDryRun }));
-                ws.send(JSON.stringify({ type: "set_speed", speed: activeSpeed }));
                 sendCameraImagePreset();
             };
 
             ws.onmessage = (event) => {
                 try {
                     const data = JSON.parse(event.data);
-                    if (data.type === "camera_config") {
+                    if (data.type === "gcs_presence") {
+                        if (document.hidden) return;
+                        ws.send(JSON.stringify({type: 'gcs_hold', challenge: data.challenge}));
+                        presenceUntil = performance.now() + 2000;
+                        clearTimeout(presenceTimer);
+                        statusTxt.textContent = 'ONLINE';
+                        presenceTimer = setTimeout(() => {
+                            statusTxt.textContent = 'PRESENZA IN ATTESA';
+                            clearMotorTurn();
+                            refreshMotorControls();
+                        }, 2000);
+                        requestTakeover();
+                        refreshMotorControls();
+                    }
+                    else if (data.type === "automatico_takeover_result") {
+                        takeoverComplete = data.ok === true;
+                        document.getElementById('traction-status').textContent = data.detail;
+                        refreshMotorControls();
+                    }
+                    else if (data.type === "gcs_takeover_result") {
+                        clearMotorTurn();
+                        document.getElementById('traction-status').textContent = data.detail;
+                    }
+                    else if (data.type === "camera_config") {
                         configureCameras(data.cameras);
                     }
                     else if (data.type === "autopilot_route") {
@@ -637,6 +685,11 @@
                                 stateBadge.innerText = "RUN";
                                 stateBadge.className = "px-2 py-0.5 rounded text-[10px] font-black bg-emerald-500/20 text-emerald-400 border border-emerald-500 animate-pulse";
                             }
+                        }
+
+                        if (typeof data.motors?.dry_run === 'boolean' && data.motors.dry_run !== isDryRun) {
+                            isDryRun = data.motors.dry_run;
+                            renderDryRun();
                         }
 
                         // GPS RTK
@@ -749,7 +802,13 @@
             };
 
             ws.onclose = () => {
+                clearTimeout(presenceTimer);
+                takeoverComplete = false;
+                presenceUntil = 0;
+                isDryRun = undefined;
                 clearMotorTurn();
+                refreshMotorControls();
+                document.getElementById('traction-status').textContent = 'Collegamento interrotto';
                 renderHeading(null);
                 roverMarker?.remove();
                 roverLastCoord = null;
@@ -761,13 +820,6 @@
             };
         }
 
-        // Heartbeat Watchdog a 1.0s
-        setInterval(() => {
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ type: "heartbeat" }));
-            }
-        }, 800);
-
         // --- COMANDI MOTORI ---
         const motorKeys = {w: 'w', arrowup: 'w', s: 's', arrowdown: 's',
             q: 'a', arrowleft: 'a', e: 'd', arrowright: 'd', 1: '1', 2: '2'};
@@ -775,7 +827,8 @@
         let motorTurn = 0;
 
         function canStartMotorCommand() {
-            return ws?.readyState === WebSocket.OPEN && !document.hidden && document.hasFocus();
+            return takeoverComplete && performance.now() < presenceUntil
+                && ws?.readyState === WebSocket.OPEN && !document.hidden && document.hasFocus();
         }
 
         function updateMotorTurn() {
@@ -796,8 +849,14 @@
         window.addEventListener('blur', clearMotorTurn);
         window.addEventListener('pagehide', clearMotorTurn);
         document.addEventListener('visibilitychange', () => {
-            if (document.hidden) clearMotorTurn();
+            if (document.hidden) {
+                presenceUntil = 0;
+                clearMotorTurn();
+            }
+            refreshMotorControls();
         });
+        window.addEventListener('focus', refreshMotorControls);
+        window.addEventListener('blur', refreshMotorControls);
         setInterval(() => {
             if (motorTurn && canStartMotorCommand()) {
                 ws.send(JSON.stringify({type: 'motor_turn_keepalive', direction: motorTurn}));
@@ -910,8 +969,12 @@
         });
 
         function toggleDryRun() {
+            if (!canStartMotorCommand() || typeof isDryRun !== 'boolean') return;
             clearMotorTurn();
-            isDryRun = !isDryRun;
+            ws.send(JSON.stringify({type: 'set_dry_run', enabled: !isDryRun}));
+        }
+
+        function renderDryRun() {
             const btn = document.getElementById('btn-arm');
             const txt = document.getElementById('arm-btn-text');
             if (isDryRun) {
@@ -921,9 +984,7 @@
                 btn.className = "px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] rounded-xl border border-emerald-400 transition flex items-center gap-1 shadow-lg";
                 txt.innerText = "MOTORI ARMATI";
             }
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ type: "set_dry_run", enabled: isDryRun }));
-            }
+            refreshMotorControls();
         }
 
         // --- REGISTRAZIONE FILARI ---
@@ -1232,7 +1293,7 @@
 
         window.addEventListener('DOMContentLoaded', () => {
             if (config.sharedMap && config.hubWebOrigin && location.origin !== config.hubWebOrigin) {
-                location.replace(new URL('/autopilota.html', config.hubWebOrigin).href);
+                location.replace(new URL('/plancia.html', config.hubWebOrigin).href);
                 return;
             }
             updateRecordingButtons();

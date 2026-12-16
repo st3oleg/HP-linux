@@ -18,9 +18,9 @@ La scheda usa l'ultimo campione di stato per posizione, ora GNSS, FIX e RTCM. L'
 
 ## Collegamento alla pagina diretta
 
-Per aggiungere il collegamento, ripeti la registrazione con `--dashboard-url` seguito dall'URL diretto del Rover, per esempio `http://INDIRIZZO-ROVER:8080/autopilota.html`. Ometti `--output` se hai già creato il file di credenziali. Applica poi la configurazione al servizio web come sopra. Usa `--clear-dashboard-url` per rimuovere il collegamento.
+Per aggiungere il collegamento, ripeti la registrazione con `--dashboard-url` seguito dall'URL diretto del Rover, per esempio `http://INDIRIZZO-ROVER:8080/plancia.html`. Ometti `--output` se hai già creato il file di credenziali. Applica poi la configurazione al servizio web come sopra. Usa `--clear-dashboard-url` per rimuovere il collegamento.
 
-Per il Rover attuale usa `http://100.73.187.83:8080/autopilota.html`. L'HP e il browser devono poter raggiungere questo indirizzo su Tailscale.
+Per il Rover attuale usa `http://100.73.187.83:8080/plancia.html`. L'HP e il browser devono poter raggiungere questo indirizzo su Tailscale.
 
 ## Avvio su richiesta
 
