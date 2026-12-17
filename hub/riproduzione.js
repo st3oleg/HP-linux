@@ -207,13 +207,20 @@
     for (const [key, spec] of Object.entries(parameterCapability.fields)) {
       const input = $('parameter-' + key);
       input.value = displayParameter(key, key === 'straight_pwm_pct' ? spec.default : values[key] ?? spec.default);
-      if (key === 'straight_pwm_pct') updateStraightLabel(input);
+    }
+    const slider = $('parameter-straight_pwm_pct');
+    if (slider) {
+      slider.value = Math.max(+slider.min, Number($('parameter-pwm_min_pct')?.value || 0));
+      updateStraightLabel(slider);
     }
   }
 
   function updateStraightLabel(input) {
-    $('straight-target').textContent = input.value + '%' +
-      (input.value === input.min ? ' · profilo normale' : ' · richiesto');
+    const target = input.valueAsNumber;
+    const low = Math.max(+input.min, target - 10, Number($('parameter-pwm_min_pct')?.value || 0));
+    const high = Math.min(+input.max, target + 10, Number($('parameter-pwm_max_pct')?.value || input.max));
+    $('straight-target').textContent = target + '% · ' +
+      (target < low || target > high ? 'fuori set' : low + '–' + high + '%');
   }
 
   function readParameterDraft() {
@@ -232,8 +239,8 @@
     }
     if (values.cruise_mps >= values.max_speed_mps) throw new Error('La crociera deve essere inferiore al limite del set.');
     if (values.pwm_min_pct > values.pwm_max_pct) throw new Error('Il PWM minimo deve essere al massimo pari al PWM massimo.');
-    if (values.straight_pwm_pct > values.pwm_max_pct)
-      throw new Error('La trazione sui rettilinei supera il PWM massimo del set.');
+    if (values.straight_pwm_pct > values.pwm_max_pct || values.straight_pwm_pct < values.pwm_min_pct)
+      throw new Error('Regola la trazione sui rettilinei entro i limiti PWM del set.');
     return values;
   }
 
@@ -303,7 +310,7 @@
         panel.colSpan = 3;
         panel.className = 'straight-control';
         const hint = document.createElement('small');
-        hint.textContent = 'PWM ' + input.min + '–' + input.max + '% · Solo in Riproduzione. '
+        hint.textContent = 'PWM ' + input.min + '–' + input.max + '% · ±10 punti sui rettilinei. '
           + 'Regola a Rover fermo, poi premi Applica e valida. Il valore resta fuori dai set salvati.';
         panel.append(input, hint);
         input.oninput = () => {
@@ -312,6 +319,10 @@
         };
         continue;
       }
+      if (key === 'pwm_min_pct' || key === 'pwm_max_pct') input.oninput = () => {
+        const slider = $('parameter-straight_pwm_pct');
+        if (slider) updateStraightLabel(slider);
+      };
       row.insertCell().append(input);
     }
     $('replay-profile-limits').hidden = !limits;
