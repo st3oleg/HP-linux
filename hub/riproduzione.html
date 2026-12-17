@@ -73,6 +73,8 @@
     .straight-control input:disabled{cursor:default}
     .straight-control small{display:block;color:#b9c9de;line-height:1.45;margin-bottom:6px}
     #straight-target{color:#86e1ae;font-weight:700;font-variant-numeric:tabular-nums}
+    .trace-downloads{display:flex;flex-wrap:wrap;gap:6px}
+    .trace-downloads button{flex:1 1 130px;min-width:0;white-space:normal}
     @media (max-height:580px){.monitor-pane{position:relative;top:auto}}
     @media (max-width:760px){
       body{padding:12px}
@@ -278,7 +280,10 @@
       <label for="replay-trace-choice">Traccia percorsa</label>
       <select id="replay-trace-choice"></select>
     </div>
-    <button id="replay-trace-download" type="button" class="secondary" disabled>Scarica traccia percorsa</button>
+    <div class="trace-downloads">
+      <button id="replay-trace-download" type="button" class="secondary" disabled>Scarica traccia percorsa</button>
+      <button id="replay-drive-download" type="button" class="secondary" disabled>Scarica dati guida (CSV)</button>
+    </div>
     <p id="replay-drive-status" role="status">Collega il Rover, fermalo e valida la posa oppure usa Aggancia da qui.</p>
     <dl id="replay-checks" aria-label="Controlli di avvio">
       <dt>Collegamento Rover</dt><dd id="check-link">○ In attesa</dd>
@@ -377,6 +382,6 @@
   </dialog>
   <script src="guidance-view.js?v=3"></script>
   <script src="replay-lap-area.js?v=4"></script>
-  <script src="riproduzione.js?v=56"></script>
+  <script src="riproduzione.js?v=57"></script>
 </body>
 </html>

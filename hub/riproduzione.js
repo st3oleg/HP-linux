@@ -444,6 +444,7 @@
     const capturing = segments.includes(activeTraceSegment);
     const count = segments.reduce((total, segment) => total + segment.samples.length, 0);
     $('replay-trace-download').disabled = capturing || count === 0;
+    $('replay-drive-download').disabled = capturing || count === 0;
     $('replay-trace-status').hidden = !traceRecordingSupported && !recording;
     if (capturing) show('replay-trace-status', 'Registrazione temporanea in corso.');
     else if (count) {
@@ -569,6 +570,63 @@
     link.download = `percorso-${recording.filename.replace(/\.json$/i, '')}-${Math.round(recording.segments[0].startedAt * 1000)}.jsonl`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function driveCsv(recording) {
+    const fields = ['campione_utc','sx_m','dx_m','larghezza_m','scarto_dx_m','prua_dx_gradi',
+      'supporto','rtk_dx_m','lidar_meno_rtk_m','eta_fix_ms','confronto','eta_lidar_ms','memoria_json'];
+    const lines = ['traccia,segmento,sequenza,utc,durata_s,distanza_gps_m,progressiva_m,stato,pwm_slider_pct,pwm_obiettivo_pct,pwm_sx_pct,pwm_dx_pct,velocita_gps_m_s,limite_set_m_s,limite_applicato_m_s,rallentamento,pre_curva_o_fine,avviso,lat,lon,rtk,fix_valido,prua_gradi,errore_traccia_assoluto_m,campioni_mancanti_segmento,fine_segmento,' + fields.join(',')];
+    const targets = new Set();
+    const cell = value => {
+      if (value == null) return '';
+      if (typeof value !== 'string') return String(value);
+      const safe = /^\s*[=+@-]/.test(value) ? "'" + value : value;
+      return '"' + safe.replaceAll('"','""') + '"';
+    };
+    let seconds = 0, distance = 0, first;
+    recording.segments.forEach((segment, index) => {
+      let prev;
+      for (const s of segment.samples) {
+        first ??= s.timestamp;
+        const d = s.drive ?? {}, o = d.offsets ?? {};
+        const pwm = d.slider_pct ?? segment.parameters?.straight_pwm_pct;
+        if (pwm != null) targets.add(pwm);
+        const dt = s.timestamp - prev?.timestamp;
+        if (prev && s.sequence === prev.sequence + 1 && dt >= 0 && dt <= 1.5) {
+          seconds += dt;
+          if (prev.fix_valid && s.fix_valid && s.fix_timestamp > prev.fix_timestamp &&
+              s.fix_timestamp - prev.fix_timestamp <= 1.5 &&
+              [prev.lat,prev.lon,s.lat,s.lon].every(Number.isFinite)) {
+            const rad = Math.PI / 180;
+            distance += 6371000 * rad * Math.hypot(s.lat-prev.lat,
+              (s.lon-prev.lon)*Math.cos((s.lat+prev.lat)*rad/2));
+          }
+        }
+        const state = s.recovery || (s.phase !== 'traccia' ? s.phase :
+          d.target_pct != null ? 'rettilineo' : Math.abs(d.curvature) > .01 ? 'curva' : 'traccia');
+        lines.push([recording.filename,index+1,s.sequence,new Date(s.timestamp*1000).toISOString(),
+          seconds.toFixed(3),distance.toFixed(3),s.progress_m,state,pwm,d.target_pct,s.pwm?.[0],s.pwm?.[1],
+          d.gps_mps,d.limit_mps ?? segment.parameters?.max_speed_mps,d.ceiling_mps,d.slowdown,d.braking,
+          d.alert,s.lat,s.lon,s.rtk_status,s.fix_valid,s.heading_deg,s.cross_track_error_m,
+          segment.stop?.missing_samples ?? 'ignoto',segment.stop?.reason,...fields.map(key=>o[key])].map(cell).join(','));
+        prev = s;
+      }
+    });
+    const tag = targets.size === 1 ? [...targets][0] : targets.size ? 'variabile' : 'ND';
+    const stamp = new Date(first*1000).toISOString().replaceAll(':','-');
+    const name = recording.filename.replace(/\.json$/i,'').replace(/[^a-zA-Z0-9_-]/g,'_');
+    return {name:'Guida_'+name+'_'+stamp+'_PWM'+tag+'.csv', text:lines.join('\r\n')+'\r\n'};
+  }
+
+  function exportDriveCsv() {
+    const recording = chosenRecordedTrace();
+    if (!recording || $('replay-drive-download').disabled) return;
+    const csv = driveCsv(recording);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([csv.text], {type:'text/csv;charset=utf-8'}));
+    link.download = csv.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
   }
 
   function selectedHistoryKey() {
@@ -2434,6 +2492,7 @@
     $('replay-peaks-prev').onclick = () => changePeakPage(-1);
     $('replay-peaks-next').onclick = () => changePeakPage(1);
     $('replay-trace-download').onclick = exportRecordedTrace;
+    $('replay-drive-download').onclick = exportDriveCsv;
     $('replay-preset').onchange = event => {
       const preset = presets.find(item => item.name === event.target.value);
       $('replay-preset-name').value = preset?.name ?? '';
