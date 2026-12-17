@@ -108,6 +108,22 @@
   let activeParameters = null;
   let pendingParameterApply = null;
   let traceRecordingSupported = false;
+  let mediaRequested = false;
+  const recButton = $('drive-rec');
+  function renderCapture(phase, detail) {
+    recButton.setAttribute('aria-pressed', String(mediaRequested));
+    recButton.textContent = !mediaRequested ? '● Registra traccia + LiDAR + USB 1'
+      : controlState === 'running' ? '■ Termina registrazione' : '✓ Registra alla partenza';
+    $('drive-rec-status').dataset.phase = phase;
+    show('drive-rec-status', detail);
+  }
+  recButton.onclick = () => {
+    if (recButton.disabled || !sendControl('capture_set', {enabled: !mediaRequested})) return;
+    mediaRequested = !mediaRequested;
+    renderCapture('request', mediaRequested
+      ? (controlState === 'running' ? 'Avvio registrazione…' : 'Traccia + LiDAR + USB 1 alla partenza')
+      : (controlState === 'running' ? 'Chiusura registrazione…' : 'Registrazione disattivata'));
+  };
   let repeatLoop = false;
   const traceRecordings = [];
   let activeTraceSegment = null;
@@ -1082,6 +1098,8 @@
         clearTimeout(calibrationTimer);
         clearTimeout(restoreTimer);
         controlSocket = null;
+        recButton.disabled = true;
+        renderCapture('warning', mediaRequested ? 'Connessione persa · verifica i file sul Rover' : 'Rover scollegato');
         renderLiveGuidance();
         headingMeasurement = null;
         calibratedOnRover = stationaryCompass = runRequested = pauseRequested = false;
@@ -1119,6 +1137,14 @@
           : 'Controllo riproduzione non raggiungibile sul Rover.'));
       }
       function receiveControl(data) {
+        if (data.state === 'capture_status') {
+          if (['error', 'warning', 'saved'].includes(data.capture_phase) && mediaRequested) {
+            mediaRequested = false;
+            sendControl('capture_set', {enabled: false});
+          }
+          renderCapture(data.capture_phase, data.detail);
+          return;
+        }
         if (data.state === 'trace_samples') {
           appendTraceSamples(data.samples);
           return;
@@ -1147,6 +1173,11 @@
           nearbyJoinSupported = data.nearby_join === true;
           stationaryCompass = data.stationary_compass === true;
           traceRecordingSupported = data.trace_recording === true;
+          recButton.disabled = !traceRecordingSupported || data.media_recording !== true;
+          if (recButton.disabled) mediaRequested = false;
+          if (mediaRequested) sendControl('capture_set', {enabled: true});
+          renderCapture('idle', recButton.disabled ? 'Aggiorna il Rover per registrare video e LiDAR'
+            : mediaRequested ? 'Nuovo file alla ripresa' : 'Webcam USB 1 · salvataggio sul Rover');
           renderRecordedTrace();
           if (!traceRecordingSupported && !traceRecordings.length) {
             $('replay-trace-status').hidden = false;
@@ -1369,6 +1400,7 @@
             guidanceView?.reset();
             renderLiveGuidance();
             setControlState('running', data.detail);
+            if (mediaRequested) renderCapture('request', 'Avvio registrazione…');
             warnIfRoverSilent('La pagina non riceve segnali di supervisione dal Rover da almeno 2 secondi. Controlla il collegamento.');
           }
         }

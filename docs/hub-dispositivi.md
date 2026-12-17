@@ -178,3 +178,11 @@ Nel file, `ms` è il tempo monotono in millisecondi dall’avvio del registro su
 La telemetria a circa 5 Hz può perdere cali brevi. Il ritardo `loop_delay_ms` riguarda il risveglio della telemetria, non misura l’utilizzo CPU. Il log non misura il PWM fisico né la potenza elettrica.
 
 Verifica offline con `node --test tests/autopilota-video.test.cjs`. Il browser, la rete e i fotogrammi sono simulati.
+
+## Registrare una corsa da Riproduzione
+
+Collega il Rover. Prima di avviare o durante la corsa premi **Registra traccia + LiDAR + USB 1** nella barra accanto al nome missione. Il comando prepara la cattura alla partenza se la guida è ferma. La conferma effettiva arriva dai contatori di FIX, fotogrammi e pacchetti. Il comando richiede un Rover che annunci `media_recording`. Il tracciato diagnostico del browser resta indipendente.
+
+**Termina registrazione** chiude solo i file. STOP, pausa e fine corsa chiudono anche la registrazione. Attendi l'esito prima di riattivarla. Alla ripresa verifica lo stato del tasto. Dopo una riconnessione possono esserci più file. Se il collegamento cade, controlla il risultato nell'archivio. I campioni mancanti non vengono ricostruiti.
+
+In **Registrazioni** sincronizza le nuove missioni e seleziona `Riproduzione_<timestamp>_<id>.json`. Scarica subito anche video e LiDAR dal Raspberry. Sincronizzare il JSON non mette al sicuro gli allegati presenti sull'overlay temporaneo. Verifica prima della prova che USB 1 inquadri la direzione voluta e che la diagnostica LiDAR sia chiusa. La registrazione è passiva, senza riconoscimento o arresto ostacoli. Per riprendere le orme usa un percorso sgombro. Tieni le persone fuori dalla traiettoria e posiziona o recupera il manichino solo a trazione disabilitata.

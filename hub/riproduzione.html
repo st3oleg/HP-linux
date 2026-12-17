@@ -82,6 +82,11 @@
     }
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.grid>*{min-width:0}
     body.drive-page{box-sizing:border-box;max-width:none;height:100dvh;padding:8px;display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;overflow:hidden}
+    #drive-rec{margin:0;padding:5px 10px;font-size:.88rem;background:#34465e}
+    #drive-rec[aria-pressed=true]{background:#923451}
+    #drive-rec-status{font-size:.84rem;overflow-wrap:anywhere}
+    #drive-rec-status[data-phase=active]{color:#86efac}
+    #drive-rec-status:is([data-phase=error],[data-phase=warning],[data-phase=partial]){color:#fcd34d}
     .drive-nav{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:0;padding:2px 6px}
     .drive-board:not([hidden]){display:grid;min-height:0;grid-template-columns:minmax(0,calc(var(--drive-x,40%) - 5px)) 10px minmax(0,1fr);grid-template-rows:minmax(0,calc(var(--drive-y,60%) - 5px)) 10px minmax(0,1fr)}
     .drive-tile{min-width:0;min-height:0;position:relative;overflow:hidden;border:1px solid #30435c;border-radius:10px;background:#101b2c}
@@ -318,7 +323,10 @@
       <div id="geo-map" aria-label="Mappa della traccia e del geofence"></div>
   </aside>
   </div>
-  <nav class="drive-nav" id="drive-nav" hidden><a href="gestione.html">Torna a Gestione</a><span id="drive-mission" class="muted" role="status"></span></nav>
+  <nav class="drive-nav" id="drive-nav" hidden><a href="gestione.html">Torna a Gestione</a><span id="drive-mission" class="muted" role="status"></span>
+    <button id="drive-rec" type="button" aria-pressed="false" disabled>● Registra traccia + LiDAR + USB 1</button>
+    <span id="drive-rec-status" class="muted" role="status">Collega il Rover per registrare</span>
+  </nav>
   <main class="drive-board" id="drive-board" hidden aria-label="Riproduzione della traccia">
     <section class="drive-tile drive-map" id="drive-map" aria-label="Mappa della missione">
       <button id="drive-map-center" class="secondary" type="button">Centra</button>
@@ -365,6 +373,6 @@
   </dialog>
   <script src="guidance-view.js?v=3"></script>
   <script src="replay-lap-area.js?v=4"></script>
-  <script src="riproduzione.js?v=52"></script>
+  <script src="riproduzione.js?v=53"></script>
 </body>
 </html>
