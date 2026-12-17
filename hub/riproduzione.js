@@ -17,6 +17,7 @@
   const perimeterUrl = '/api/v1/map/perimeters';
   const presetsUrl = '/api/v1/map/replay-presets';
   const parameterLabels = {
+    straight_pwm_pct: 'Trazione sui rettilinei',
     lookahead_m: 'Look-ahead (m)',
     steering_gain: 'Guadagno sterzo (×)',
     track_error_m: 'Scostamento su traccia (m)', approach_error_m: 'Scostamento sul raccordo (m)',
@@ -204,8 +205,15 @@
 
   function fillParameterDraft(values = {}) {
     for (const [key, spec] of Object.entries(parameterCapability.fields)) {
-      $('parameter-' + key).value = displayParameter(key, values[key] ?? spec.default);
+      const input = $('parameter-' + key);
+      input.value = displayParameter(key, key === 'straight_pwm_pct' ? spec.default : values[key] ?? spec.default);
+      if (key === 'straight_pwm_pct') updateStraightLabel(input);
     }
+  }
+
+  function updateStraightLabel(input) {
+    $('straight-target').textContent = input.value + '%' +
+      (input.value === input.min ? ' · profilo normale' : ' · richiesto');
   }
 
   function readParameterDraft() {
@@ -224,6 +232,8 @@
     }
     if (values.cruise_mps >= values.max_speed_mps) throw new Error('La crociera deve essere inferiore al limite del set.');
     if (values.pwm_min_pct > values.pwm_max_pct) throw new Error('Il PWM minimo deve essere al massimo pari al PWM massimo.');
+    if (values.straight_pwm_pct > values.pwm_max_pct)
+      throw new Error('La trazione sui rettilinei supera il PWM massimo del set.');
     return values;
   }
 
@@ -281,6 +291,27 @@
       Object.assign(input, {id: label.htmlFor, name: key, type: 'number',
         min: displayParameter(key, spec.min), max: displayParameter(key, spec.max),
         step: 'any', required: true, disabled: true});
+      if (key === 'straight_pwm_pct') {
+        input.type = 'range';
+        input.step = '1';
+        const cell = row.insertCell();
+        const output = document.createElement('output');
+        output.id = 'straight-target';
+        output.htmlFor.add(input.id);
+        cell.append(output);
+        const panel = table.insertRow().insertCell();
+        panel.colSpan = 3;
+        panel.className = 'straight-control';
+        const hint = document.createElement('small');
+        hint.textContent = 'PWM ' + input.min + '–' + input.max + '% · Solo in Riproduzione. '
+          + 'Regola a Rover fermo, poi premi Applica e valida. Il valore resta fuori dai set salvati.';
+        panel.append(input, hint);
+        input.oninput = () => {
+          updateStraightLabel(input);
+          show('replay-parameters-status', 'Trazione da confermare con Applica e valida.');
+        };
+        continue;
+      }
       row.insertCell().append(input);
     }
     $('replay-profile-limits').hidden = !limits;
@@ -2406,6 +2437,7 @@
       }
       try {
         const parameters = readParameterDraft();
+        delete parameters.straight_pwm_pct;
         savingPreset = true;
         refreshParameterControls();
         const data = await readHub(presetsUrl, {
