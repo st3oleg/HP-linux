@@ -2376,6 +2376,11 @@
     document.body.classList.add('drive-page');
     $('replay-workspace').hidden = true;
     $('drive-nav').hidden = $('drive-board').hidden = false;
+    const lidarLink = $('open-lidar');
+    if (canControl && lidarLink) {
+      lidarLink.href = new URL('/telemetro.html', config.roverHttpsOrigin).href;
+      lidarLink.hidden = false;
+    }
     $('drive-map').prepend($('geo-map'));
     $('drive-motors-layout').append($('replay-live-status'));
     $('drive-toolbar').append($('replay-stop'));
