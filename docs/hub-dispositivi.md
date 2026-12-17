@@ -181,9 +181,14 @@ Verifica offline con `node --test tests/autopilota-video.test.cjs`. Il browser, 
 
 ## Registrare una corsa da Riproduzione
 
-Collega il Rover. Prima di avviare o durante la corsa premi **Registra traccia + LiDAR + USB 1** nella barra accanto al nome missione. Il comando prepara la cattura alla partenza se la guida è ferma. La conferma effettiva arriva dai contatori di FIX, fotogrammi e pacchetti. Il comando richiede un Rover che annunci `media_recording`. Il tracciato diagnostico del browser resta indipendente.
+Collega il Rover. Sotto **Scarica traccia percorsa** e **Scarica dati guida (CSV)** scegli una sola modalità.
 
-**Termina registrazione** chiude solo i file. STOP, pausa e fine corsa chiudono anche la registrazione. Attendi l'esito prima di riattivarla. Alla ripresa verifica lo stato del tasto. Dopo una riconnessione possono esserci più file. Se il collegamento cade, controlla il risultato nell'archivio. I campioni mancanti non vengono ricostruiti.
+- **Registra traccia + LiDAR + USB 1** richiede la capacità `media_recording`. Salva FIX validi distinti, video e LiDAR.
+- **Registra tutto** richiede anche `full_recording`. Aggiunge il registro di guida a bordo con la traccia di riferimento, i PWM, la velocità GPS e lo stato RTCM. Collega i file automatici di GPS RTK, IMU, raggi LiDAR e scostamenti tramite `full_recording.sensor_id`.
+
+A guida ferma il comando prepara la cattura alla partenza. In marcia acquisisce da quel momento. Controlla che i contatori aumentino. Se il quarto pulsante rimane disabilitato dopo il collegamento, verifica la versione del Rover. Prima di chiudere la pagina esporta anche il JSONL, il CSV e il registro errori locali.
+
+**Termina registrazione** chiude video, LiDAR allegato e l'eventuale registro guida. Scostamenti e sensori automatici continuano fino a pausa, STOP o fine corsa. Attendi l'esito e riattiva la modalità prima della ripresa. Dopo una riconnessione possono esserci più file. Copia dal Raspberry anche `missions/scostamenti/` e l'intera cartella `missions/media/<id>/`. Il CSV distingue `OK` da `OK interpolato`. La stima temporale riguarda solo il registro. I campioni persi durante il trasferimento restano mancanti.
 
 In **Registrazioni** sincronizza le nuove missioni e seleziona `Riproduzione_AAAA-MM-GG_HH-MM-SS_<id>.json`. La data e l'ora sono quelle di inizio registrazione in Italia. Il suffisso distingue le sessioni avviate nello stesso secondo. Scarica subito anche video e LiDAR dal Raspberry. Sincronizzare il JSON non mette al sicuro gli allegati presenti sull'overlay temporaneo. Verifica prima della prova che USB 1 inquadri la direzione voluta e che la diagnostica LiDAR sia chiusa. La registrazione è passiva, senza riconoscimento o arresto ostacoli. Per riprendere le orme usa un percorso sgombro. Tieni le persone fuori dalla traiettoria e posiziona o recupera il manichino solo a trazione disabilitata.
 

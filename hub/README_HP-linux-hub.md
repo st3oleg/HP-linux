@@ -12,6 +12,8 @@ Collega il Rover in Riproduzione. Sotto i due download scegli **Registra traccia
 
 Con **Registra tutto** il Raspberry salva anche la traccia di riferimento e i campioni di guida con PWM, velocità GPS e stato delle correzioni RTCM. Il JSON della missione contiene i riferimenti ai file di scostamenti e sensori registrati automaticamente a bordo. Verifica che i contatori avanzino e attendi la conferma di salvataggio. Dopo una pausa seleziona di nuovo la modalità prima della ripresa. Per conservare anche gli export del browser scarica JSONL e CSV prima di ricaricare la pagina.
 
+Il CSV guida espone anche `metodo_rtk`, `ritardo_scansione_ms`, `dt_imu_ms` e `intervallo_fix_ms` se disponibili. Per contare i confronti riusciti usa `confronto` e separa `OK` da `OK interpolato`. [Guida ai comandi e agli allegati](../docs/hub-dispositivi.md#registrare-una-corsa-da-riproduzione).
+
 ## Download di video e LiDAR
 
 Nella plancia HP `autopilota.html`, premi **REC FILARE + VIDEO + LiDAR** e poi **Salva sessione**. Serve il software Rover aggiornato per registrare i tre flussi sul Raspberry.

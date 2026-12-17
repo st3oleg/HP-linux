@@ -86,6 +86,8 @@ In **Riproduzione**, il browser registra l'interruzione quando serve riprendere 
 
 Con HP e Rover aggiornati, **Avvia riproduzione** registra in memoria GPS, ora del FIX, prua e PWM SX/DX per tutta la corsa. La mappa aggiorna in diretta il percorso in viola al ricevimento di ogni nuovo FIX valido. **Riprendi traccia** aggiunge un tratto alla stessa prova. Se fai più prove puoi selezionarle nella scheda. **Scarica traccia percorsa** salva il JSONL sul PC. La chiusura o il ricaricamento della scheda svuota le registrazioni temporanee.
 
+**Scarica dati guida (CSV)** include PWM, velocità, limiti e confronti RTK–LiDAR diretti o interpolati. La mappa può ricevere i campioni a blocchi. Sotto i download puoi predisporre **Registra tutto** per conservare sul Rover anche il registro guida insieme a USB 1, LiDAR e traccia. [Modalità di registrazione e salvataggio prima del riavvio](docs/hub-dispositivi.md#registrare-una-corsa-da-riproduzione).
+
 Scegli `GeofenceTOTALEprove` in **Gestione** per evidenziarlo in arancione anche in Mappa Live, nello stesso browser. Il catalogo web conserva `MappaComandoGiusta_1795443596.json`. Le registrazioni spostate nello storico privato restano nel volume `mapdata` e si consultano da terminale.
 
 In Riproduzione la mappa è in alto a sinistra, il **Radiocomando** con **WASD** e PWM effettivo SX/DX è in alto a destra e la **Vista di guida** 3D è in basso a sinistra. Trascina i due divisori per ridimensionare i quattro riquadri. Usa **+** e **−** in alto a destra nella Vista di guida per regolarne lo zoom. La rotella funziona su entrambe le viste. Ogni vista ha il suo pulsante **Centra**. **STOP** resta visibile mentre scorri i controlli in basso a destra.
