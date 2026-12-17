@@ -94,9 +94,9 @@ test('measures a matching Rover pong and clears an unanswered ping', () => {
 test('capture commands never initiate driving or renew supervision', () => {
   const worker = openWorker([true]);
   const timers = [...worker.timers.keys()];
-  for (const enabled of [true, false]) {
-    worker.send({kind:'command', command:{type:'capture_set', enabled}});
-    assert.deepEqual(worker.outgoing.at(-1), {type:'capture_set', enabled});
+  for (const [enabled, full] of [[true,false],[false,false],[true,true],[false,false]]) {
+    worker.send({kind:'command', command:{type:'capture_set', enabled, full}});
+    assert.deepEqual(worker.outgoing.at(-1), {type:'capture_set', enabled, full});
     worker.receive('capture_status', {capture_phase:enabled ? 'active' : 'saved'});
     assert.deepEqual([...worker.timers.keys()], timers);
   }

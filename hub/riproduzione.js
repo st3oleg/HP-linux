@@ -109,22 +109,33 @@
   let activeParameters = null;
   let pendingParameterApply = null;
   let traceRecordingSupported = false;
-  let mediaRequested = false;
+  let mediaRequested = null;
+  let mediaSupported = false, fullSupported = false;
   const recButton = $('drive-rec');
+  const allButton = $('drive-rec-all');
   function renderCapture(phase, detail) {
-    recButton.setAttribute('aria-pressed', String(mediaRequested));
-    recButton.textContent = !mediaRequested ? '● Registra traccia + LiDAR + USB 1'
-      : controlState === 'running' ? '■ Termina registrazione' : '✓ Registra alla partenza';
+    for (const [button, mode, label] of [[recButton, 'video', 'traccia + LiDAR + USB 1'], [allButton, 'all', 'tutto']]) {
+      const selected = mediaRequested === mode;
+      button.disabled = !mediaSupported || (mode === 'all' && !fullSupported)
+        || phase === 'closing' || (!!mediaRequested && !selected);
+      button.setAttribute('aria-pressed', String(selected));
+      button.textContent = !selected ? '● Registra ' + label
+        : controlState === 'running' ? '■ Termina registrazione' : '✓ ' + (mode === 'all' ? 'Tutto' : 'Video') + ' alla partenza';
+    }
     $('drive-rec-status').dataset.phase = phase;
     show('drive-rec-status', detail);
   }
-  recButton.onclick = () => {
-    if (recButton.disabled || !sendControl('capture_set', {enabled: !mediaRequested})) return;
-    mediaRequested = !mediaRequested;
-    renderCapture('request', mediaRequested
-      ? (controlState === 'running' ? 'Avvio registrazione…' : 'Traccia + LiDAR + USB 1 alla partenza')
-      : (controlState === 'running' ? 'Chiusura registrazione…' : 'Registrazione disattivata'));
-  };
+  function toggleCapture(button, mode) {
+    const next = mediaRequested ? null : mode;
+    if (button.disabled || !sendControl('capture_set', {enabled: !!next, full: next === 'all'})) return;
+    mediaRequested = next;
+    const running = controlState === 'running';
+    renderCapture(!next && running ? 'closing' : 'request', next
+      ? (running ? 'Avvio registrazione…' : 'Registrazione predisposta. Parte con la riproduzione.')
+      : (running ? 'Chiusura registrazione…' : 'Registrazione disattivata'));
+  }
+  recButton.onclick = () => toggleCapture(recButton, 'video');
+  allButton.onclick = () => toggleCapture(allButton, 'all');
   let repeatLoop = false;
   const traceRecordings = [];
   let activeTraceSegment = null;
@@ -574,7 +585,8 @@
 
   function driveCsv(recording) {
     const fields = ['campione_utc','sx_m','dx_m','larghezza_m','scarto_dx_m','prua_dx_gradi',
-      'supporto','rtk_dx_m','lidar_meno_rtk_m','eta_fix_ms','confronto','eta_lidar_ms','memoria_json'];
+      'supporto','rtk_dx_m','lidar_meno_rtk_m','eta_fix_ms','confronto','eta_lidar_ms','memoria_json',
+      'metodo_rtk','ritardo_scansione_ms','dt_imu_ms','intervallo_fix_ms'];
     const lines = ['traccia,segmento,sequenza,utc,durata_s,distanza_gps_m,progressiva_m,stato,pwm_slider_pct,pwm_obiettivo_pct,pwm_sx_pct,pwm_dx_pct,velocita_gps_m_s,limite_set_m_s,limite_applicato_m_s,rallentamento,pre_curva_o_fine,avviso,lat,lon,rtk,fix_valido,prua_gradi,errore_traccia_assoluto_m,campioni_mancanti_segmento,fine_segmento,' + fields.join(',')];
     const targets = new Set();
     const cell = value => {
@@ -1198,7 +1210,7 @@
         clearTimeout(calibrationTimer);
         clearTimeout(restoreTimer);
         controlSocket = null;
-        recButton.disabled = true;
+        mediaSupported = fullSupported = false;
         renderCapture('warning', mediaRequested ? 'Connessione persa · verifica i file sul Rover' : 'Rover scollegato');
         renderLiveGuidance();
         headingMeasurement = null;
@@ -1239,7 +1251,7 @@
       function receiveControl(data) {
         if (data.state === 'capture_status') {
           if (['error', 'warning', 'saved'].includes(data.capture_phase) && mediaRequested) {
-            mediaRequested = false;
+            mediaRequested = null;
             sendControl('capture_set', {enabled: false});
           }
           renderCapture(data.capture_phase, data.detail);
@@ -1273,11 +1285,12 @@
           nearbyJoinSupported = data.nearby_join === true;
           stationaryCompass = data.stationary_compass === true;
           traceRecordingSupported = data.trace_recording === true;
-          recButton.disabled = !traceRecordingSupported || data.media_recording !== true;
-          if (recButton.disabled) mediaRequested = false;
-          if (mediaRequested) sendControl('capture_set', {enabled: true});
-          renderCapture('idle', recButton.disabled ? 'Aggiorna il Rover per registrare video e LiDAR'
-            : mediaRequested ? 'Nuovo file alla ripresa' : 'Webcam USB 1 · salvataggio sul Rover');
+          mediaSupported = traceRecordingSupported && data.media_recording === true;
+          fullSupported = mediaSupported && data.full_recording === true;
+          if (!mediaSupported || (mediaRequested === 'all' && !fullSupported)) mediaRequested = null;
+          if (mediaRequested) sendControl('capture_set', {enabled: true, full: mediaRequested === 'all'});
+          renderCapture('idle', !fullSupported ? 'Aggiorna il Rover per abilitare Registra tutto'
+            : mediaRequested ? 'Nuovo file alla ripresa' : 'Seleziona una registrazione prima di partire.');
           renderRecordedTrace();
           if (!traceRecordingSupported && !traceRecordings.length) {
             $('replay-trace-status').hidden = false;

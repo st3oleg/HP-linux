@@ -6,6 +6,12 @@ Per avvio del Rover e stato dei dispositivi apri [dashboard.html](dashboard.html
 
 [Indice della cartella superiore](../README_HP-linux.md).
 
+## Registrazione durante Riproduzione
+
+Collega il Rover in Riproduzione. Sotto i due download scegli **Registra traccia + LiDAR + USB 1** oppure **Registra tutto**. La seconda opzione richiede un Rover che dichiari la capacità `full_recording`. La scelta prima della partenza prepara la registrazione. Durante la marcia inizia da quel momento. Nessuno dei due pulsanti avvia o arresta la trazione.
+
+Con **Registra tutto** il Raspberry salva anche la traccia di riferimento e i campioni di guida con PWM, velocità GPS e stato delle correzioni RTCM. Il JSON della missione contiene i riferimenti ai file di scostamenti e sensori registrati automaticamente a bordo. Verifica che i contatori avanzino e attendi la conferma di salvataggio. Dopo una pausa seleziona di nuovo la modalità prima della ripresa. Per conservare anche gli export del browser scarica JSONL e CSV prima di ricaricare la pagina.
+
 ## Download di video e LiDAR
 
 Nella plancia HP `autopilota.html`, premi **REC FILARE + VIDEO + LiDAR** e poi **Salva sessione**. Serve il software Rover aggiornato per registrare i tre flussi sul Raspberry.
