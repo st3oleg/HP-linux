@@ -97,6 +97,8 @@
   let manualRequested = null;
   let manualKey = null;
   let stepSocket = null;
+  let telemetryRetry = null;
+  let telemetryDelay = 1000;
   let stepBusy = false;
   let stepConfirmed = false;
   let stepId = 0;
@@ -1066,30 +1068,59 @@
   }
 
   function connectManualSteps(url) {
-    if (stepSocket) return;
+    if (stepSocket && stepSocket.readyState !== WebSocket.CLOSING) return;
+    clearTimeout(telemetryRetry);
+    const supervisor = controlSocket;
     const socket = stepSocket = new WebSocket(url);
-    const timeout = setTimeout(() => socket.close(), 4000);
+    let timeout = setTimeout(() => socket.close(), 4000);
+    function clearTelemetry() {
+      show('drive-sx', '—%');
+      show('drive-dx', '—%');
+      clearDriveRover();
+    }
+    function watchTelemetry() {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => {
+        if (stepSocket !== socket) return;
+        clearTelemetry();
+        // Never interrupt a manual step or replay a command to recover the display.
+        if (!stepBusy) socket.close();
+        else watchTelemetry();
+      }, 4000);
+    }
     const heartbeat = setInterval(() => {
       if (stepBusy && document.hasFocus() && !document.hidden && socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({type: 'heartbeat'}));
       }
     }, 400);
     socket.onopen = () => {
-      clearTimeout(timeout);
+      watchTelemetry();
       refreshReady();
     };
     socket.onclose = () => {
       clearTimeout(timeout);
       clearInterval(heartbeat);
+      if (stepSocket !== socket) return;
       stepSocket = null;
-      clearDriveRover();
+      clearTelemetry();
+      const manualInterrupted = stepBusy;
       stepBusy = stepConfirmed = false;
-      show('drive-sx', '—%');
-      show('drive-dx', '—%');
-      if (controlSocket?.readyState === WebSocket.OPEN) show('manual-status', 'Comandi manuali scollegati. Premi Collega Rover.');
+      if (controlSocket === supervisor && supervisor?.readyState === WebSocket.OPEN) {
+        if (manualInterrupted) show('manual-status', 'Comandi manuali scollegati. Premi Collega Rover.');
+        else {
+          show('manual-status', 'Telemetria interrotta. Riconnessione in corso…');
+          telemetryRetry = setTimeout(() => {
+            if (controlSocket === supervisor && supervisor.readyState === WebSocket.OPEN && !stepSocket) {
+              connectManualSteps(url);
+            }
+          }, telemetryDelay);
+          telemetryDelay = Math.min(8000, telemetryDelay * 2);
+        }
+      }
       refreshReady();
     };
     socket.onmessage = event => {
+      if (stepSocket !== socket) return;
       const data = JSON.parse(event.data);
       if (data.type === 'command_ack' && data.command_id === stepId && stepBusy) {
         stepConfirmed = data.accepted !== false;
@@ -1099,12 +1130,16 @@
           refreshReady();
         }
       } else if (data.type === 'telemetry') {
-        updateDriveRover(data);
-        if (!data.motors) return;
-        const {left_pct, right_pct, driver_left_pct, driver_right_pct} = data.motors;
+        watchTelemetry();
+        if (telemetryDelay > 1000) {
+          telemetryDelay = 1000;
+          if ($('manual-status').textContent.startsWith('Telemetria interrotta')) show('manual-status', 'Telemetria ripristinata.');
+        }
+        const {left_pct, right_pct, driver_left_pct, driver_right_pct} = data.motors ?? {};
         show('drive-sx', Number.isFinite(driver_left_pct) ? `${driver_left_pct}%` : '—%');
         show('drive-dx', Number.isFinite(driver_right_pct) ? `${driver_right_pct}%` : '—%');
-        if (!stepBusy || !stepConfirmed) return;
+        updateDriveRover(data);
+        if (!data.motors || !stepBusy || !stepConfirmed) return;
         stepBusy = Boolean(left_pct || right_pct || driver_left_pct || driver_right_pct);
         show('manual-status', stepBusy ? `Impostato SX ${left_pct}% · DX ${right_pct}%` : 'Comandi motore a zero.');
         refreshReady();
@@ -1225,6 +1260,8 @@
           }, presenceRecoveryMs);
         }
         pendingParameterApply = null;
+        clearTimeout(telemetryRetry);
+        telemetryDelay = 1000;
         stepSocket?.close();
         finishTraceSegment('Collegamento interrotto');
         if (runStarted || runRequested || recoveryAttempt) {
