@@ -18,6 +18,7 @@
   const presetsUrl = '/api/v1/map/replay-presets';
   const parameterLabels = {
     straight_pwm_pct: 'Trazione sui rettilinei',
+    lidar_centering: 'Autocentraggio LiDAR',
     lookahead_m: 'Look-ahead (m)',
     steering_gain: 'Guadagno sterzo (×)',
     track_error_m: 'Scostamento su traccia (m)', approach_error_m: 'Scostamento sul raccordo (m)',
@@ -211,12 +212,17 @@
   }
 
   function displayParameter(key, value) {
+    if (key === 'lidar_centering') return value === 1 ? 'Sì' : 'No';
     return key === 'speed_scale' ? Number((value * 100).toFixed(6)) : value;
   }
 
   function fillParameterDraft(values = {}) {
     for (const [key, spec] of Object.entries(parameterCapability.fields)) {
       const input = $('parameter-' + key);
+      if (key === 'lidar_centering') {
+        input.checked = false;
+        continue;
+      }
       input.value = displayParameter(key, key === 'straight_pwm_pct' ? spec.default : values[key] ?? spec.default);
     }
     const slider = $('parameter-straight_pwm_pct');
@@ -238,6 +244,10 @@
     const values = {};
     for (const key of Object.keys(parameterCapability.fields)) {
       const input = $('parameter-' + key);
+      if (key === 'lidar_centering') {
+        values[key] = Number(input.checked);
+        continue;
+      }
       if (!input.checkValidity()) {
         input.reportValidity();
         throw new Error(`${parameterLabels[key]} deve essere tra ${input.min} e ${input.max}.`);
@@ -306,6 +316,15 @@
       active.id = 'active-parameter-' + key;
       active.textContent = '—';
       const input = document.createElement('input');
+      if (key === 'lidar_centering') {
+        Object.assign(input, {id: label.htmlFor, name: key, type: 'checkbox', disabled: true});
+        input.style.width = 'auto';
+        const info = document.createElement('label');
+        info.append(input, ' Simulazione sui rettilinei · sterzo invariato');
+        row.insertCell().append(info);
+        input.onchange = () => show('replay-parameters-status', 'Conferma la modifica con Applica e valida.');
+        continue;
+      }
       Object.assign(input, {id: label.htmlFor, name: key, type: 'number',
         min: displayParameter(key, spec.min), max: displayParameter(key, spec.max),
         step: 'any', required: true, disabled: true});
@@ -407,6 +426,14 @@
       const previous = recorded.at(-1);
       if (sample.sequence <= (previous?.sequence ?? -1)) continue;
       recorded.push(sample);
+      const centering = sample.drive?.centering;
+      if (centering) {
+        const metres = centering.right_m;
+        const text = Number.isFinite(metres) && metres !== 0
+          ? Math.round(Math.abs(metres) * 100) + ' cm a ' + (metres > 0 ? 'destra' : 'sinistra')
+          : centering.state;
+        show('centering-status', 'LiDAR · proposta sul campione ' + sample.sequence + ' · ' + text);
+      }
       if (activeTraceSegment.lapArea?.add(sample)) areaChanged = true;
       if (plotLive) plotTraceSample(sample, previous);
     }
@@ -419,6 +446,7 @@
     activeTraceSegment.stop = {timestamp: Date.now() / 1000, reason, last_pwm: lastPwm,
       missing_samples: Number.isInteger(expectedCount) ? expectedCount - activeTraceSegment.samples.length : null};
     activeTraceSegment = null;
+    show('centering-status', '');
     renderRecordedTrace(false);
   }
 
@@ -586,7 +614,8 @@
   function driveCsv(recording) {
     const fields = ['campione_utc','sx_m','dx_m','larghezza_m','scarto_dx_m','prua_dx_gradi',
       'supporto','rtk_dx_m','lidar_meno_rtk_m','eta_fix_ms','confronto','eta_lidar_ms','memoria_json',
-      'metodo_rtk','ritardo_scansione_ms','dt_imu_ms','intervallo_fix_ms'];
+      'metodo_rtk','ritardo_scansione_ms','dt_imu_ms','intervallo_fix_ms',
+      'centraggio_stato','centraggio_proposto_dx_m'];
     const lines = ['traccia,segmento,sequenza,utc,durata_s,distanza_gps_m,progressiva_m,stato,pwm_slider_pct,pwm_obiettivo_pct,pwm_sx_pct,pwm_dx_pct,velocita_gps_m_s,limite_set_m_s,limite_applicato_m_s,rallentamento,pre_curva_o_fine,avviso,lat,lon,rtk,fix_valido,prua_gradi,errore_traccia_assoluto_m,campioni_mancanti_segmento,fine_segmento,' + fields.join(',')];
     const targets = new Set();
     const cell = value => {
@@ -600,7 +629,8 @@
       let prev;
       for (const s of segment.samples) {
         first ??= s.timestamp;
-        const d = s.drive ?? {}, o = d.offsets ?? {};
+        const d = s.drive ?? {}, o = {...d.offsets, centraggio_stato:d.centering?.state,
+          centraggio_proposto_dx_m:d.centering?.right_m};
         const pwm = d.slider_pct ?? segment.parameters?.straight_pwm_pct;
         if (pwm != null) targets.add(pwm);
         const dt = s.timestamp - prev?.timestamp;
@@ -2521,6 +2551,7 @@
       try {
         const parameters = readParameterDraft();
         delete parameters.straight_pwm_pct;
+        delete parameters.lidar_centering;
         savingPreset = true;
         refreshParameterControls();
         const data = await readHub(presetsUrl, {
