@@ -218,20 +218,27 @@
     return key === 'speed_scale' ? Number((value * 100).toFixed(6)) : value;
   }
 
-  function fillParameterDraft(values = {}) {
+  function fillParameterDraft(values = {}, confirmed = false) {
     for (const [key, spec] of Object.entries(parameterCapability.fields)) {
       const input = $('parameter-' + key);
       if (key === 'lidar_centering') {
-        input.checked = false;
+        input.checked = confirmed && values[key] === 1;
         continue;
       }
-      input.value = displayParameter(key, key === 'straight_pwm_pct' ? spec.default : values[key] ?? spec.default);
+      input.value = displayParameter(key, values[key] ?? spec.default);
     }
     const slider = $('parameter-straight_pwm_pct');
     if (slider) {
-      slider.value = Math.max(+slider.min, Number($('parameter-pwm_min_pct')?.value || 0));
+      if (!confirmed) slider.value = Math.max(+slider.min, Number($('parameter-pwm_min_pct')?.value || 0));
       updateStraightLabel(slider);
     }
+  }
+
+  function syncConfirmedParameters(values) {
+    activeParameters = values;
+    fillParameterDraft(values, true);
+    renderActiveParameters();
+    show('replay-parameters-status', 'Valori confermati dal Rover per questa corsa.');
   }
 
   function updateStraightLabel(input) {
@@ -285,7 +292,7 @@
     $('replay-preset').value = selected;
   }
 
-  function setupParameters(capability, connected = false) {
+  function setupParameters(capability, connected = false, previous = null) {
     const roverFields = {...capability?.fields, ...capability?.additional_fields};
     const lookahead = roverFields.lookahead_m;
     const fixedLookahead = Number.isFinite(capability?.fixed_lookahead_m) && !(lookahead?.min < lookahead?.max);
@@ -367,8 +374,13 @@
       return;
     }
     show('replay-parameters-status', 'Modifica i valori a Rover fermo.');
-    fillParameterDraft();
-    renderActiveParameters();
+    if (previous) {
+      fillParameterDraft(previous, true);
+      show('replay-parameters-status', 'Ultimi valori confermati. In attesa del recupero della corsa.');
+    } else {
+      fillParameterDraft();
+      renderActiveParameters();
+    }
     readHub(presetsUrl).then(data => renderPresets(data.presets)).catch(error => {
       show('replay-parameters-status', `Set HP non disponibili. ${error.message}`);
     });
@@ -1363,12 +1375,13 @@
             $('replay-trace-status').hidden = false;
             show('replay-trace-status', 'Aggiorna il Rover per registrare la traccia percorsa.');
           }
-          setupParameters(data.replay_parameters ?? null, true);
+          nextResumeKey = typeof data.resume_key === 'string' ? data.resume_key : null;
+          setupParameters(data.replay_parameters ?? null, true,
+            previousResumeKey && nextResumeKey ? runSelection.confirmedParameters : null);
           connectManualSteps(socket.url);
           markCheck('check-link', true, 'Collegato via Tailscale');
           $('replay-heading-calibration').hidden = stationaryCompass;
           show('manual-status', manualSupported ? 'Rover collegato.' : 'Aggiorna il Rover per i comandi manuali.');
-          nextResumeKey = typeof data.resume_key === 'string' ? data.resume_key : null;
           tryAutoRestore = reconnectRun && presenceRecovery && reconnectSince !== null
             && performance.now() - reconnectSince < presenceRecoveryMs;
           if (previousResumeKey && nextResumeKey) requestRestore();
@@ -1382,6 +1395,9 @@
           refreshReady();
           resolve(true);
         } else if (data.state === 'resume_restored') {
+          if (previousResumeKey && parameterCapability && runSelection?.confirmedParameters && data.resume_available) {
+            syncConfirmedParameters(runSelection.confirmedParameters);
+          }
           if (data.resume_available && typeof data.resume_key === 'string') nextResumeKey = data.resume_key;
           if (data.reconnect && data.resume_available && reconnectRun && reconnectSince !== null) {
             resumeKey = nextResumeKey;
@@ -1415,6 +1431,9 @@
           }
           resumeKey = nextResumeKey;
           resumeAvailable = data.resume_available === true;
+          if (!resumeAvailable && previousResumeKey && runSelection?.confirmedParameters && parameterCapability) {
+            show('replay-parameters-status', 'Corsa non recuperata. Controlla i valori e premi Applica e valida.');
+          }
           if (reconnectSince !== null) {
             cancelReconnect();
             setControlState('idle', resumeAvailable ? 'Rover ricollegato. Riprendi la traccia.'
@@ -1552,9 +1571,8 @@
           candidateRunSelection = null;
           if (validation) {
             if (parameterCapability && validation.parameters) {
-              activeParameters = validation.parameters;
-              renderActiveParameters();
-              show('replay-parameters-status', 'Valori confermati dal Rover per questa corsa.');
+              if (runSelection) runSelection.confirmedParameters = {...validation.parameters};
+              syncConfirmedParameters(validation.parameters);
             }
             const loopNote = validation.repeat_loop ? ' · Anello in ripetizione continua' : '';
             show('message', `Validata a bordo · ${validation.points_count} punti · ${validation.length_m} m${loopNote}`);
