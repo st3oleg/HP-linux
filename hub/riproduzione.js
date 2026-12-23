@@ -229,7 +229,11 @@
     }
     const slider = $('parameter-straight_pwm_pct');
     if (slider) {
-      if (!confirmed) slider.value = Math.max(+slider.min, Number($('parameter-pwm_min_pct')?.value || 0));
+      if (!confirmed) {
+        const low = Math.max(+slider.min, Number($('parameter-pwm_min_pct')?.value || slider.min));
+        const high = Math.min(+slider.max, Number($('parameter-pwm_max_pct')?.value || slider.max));
+        slider.value = Math.max(low, Math.min(60, high));
+      }
       updateStraightLabel(slider);
     }
   }
@@ -329,7 +333,7 @@
         Object.assign(input, {id: label.htmlFor, name: key, type: 'checkbox', disabled: true});
         input.style.width = 'auto';
         const info = document.createElement('label');
-        info.append(input, ' Simulazione sui rettilinei · sterzo invariato');
+        info.append(input, ' Solo proposta sui rettilinei · sterzo invariato');
         row.insertCell().append(info);
         input.onchange = () => show('replay-parameters-status', 'Conferma la modifica con Applica e valida.');
         continue;
@@ -2644,44 +2648,11 @@
     }, {passive: false});
     $('drive-map-center').onclick = () => $('center-trace').click();
 
-    const board = $('drive-board');
-    for (const axis of ['x', 'y']) {
-      const horizontal = axis === 'x';
-      const handle = $('drive-resize-' + axis);
-      const initial = horizontal ? 40 : 60;
-      let value = initial;
-      function resize(next) {
-        value = Math.min(78, Math.max(22, Math.round(next)));
-        board.style.setProperty('--drive-' + axis, value + '%');
-        handle.setAttribute('aria-valuenow', value);
-      }
-      handle.setAttribute('aria-valuemin', 22);
-      handle.setAttribute('aria-valuemax', 78);
-      resize(initial);
-      handle.onpointerdown = event => {
-        if (!event.isPrimary || event.button !== 0) return;
-        handle.focus({preventScroll: true});
-        handle.setPointerCapture(event.pointerId);
-      };
-      handle.onpointermove = event => {
-        if (!handle.hasPointerCapture(event.pointerId)) return;
-        const bounds = board.getBoundingClientRect();
-        resize(horizontal ? 100 * (event.clientX - bounds.left) / bounds.width
-          : 100 * (event.clientY - bounds.top) / bounds.height);
-      };
-      handle.ondblclick = () => resize(initial);
-      handle.onkeydown = event => {
-        const negative = horizontal ? 'ArrowLeft' : 'ArrowUp';
-        const positive = horizontal ? 'ArrowRight' : 'ArrowDown';
-        if (event.key !== negative && event.key !== positive) return;
-        event.preventDefault();
-        resize(value + (event.key === negative ? -3 : 3));
-      };
-    }
+    window.setupCockpit(Boolean(canControl));
     const keys = {forward: 'W', left: 'A', reverse: 'S', right: 'D'};
     for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
       button.setAttribute('aria-label', button.textContent);
-      button.textContent = keys[button.dataset.drive];
+      button.textContent += ' · ' + keys[button.dataset.drive];
     }
   }
 

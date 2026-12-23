@@ -135,13 +135,6 @@
     .drive-scroll .panel{padding:10px;margin:10px 0}
     .drive-scroll #replay-live-actions{margin-top:8px}
     .drive-scroll #replay-live-actions>p{display:none}
-    .drive-handle{position:relative;display:grid;place-items:center;touch-action:none;user-select:none;border-radius:4px;background:#1a293e}
-    .drive-handle::after{content:"";border-radius:8px;background:#8098b6}
-    .drive-handle:hover::after,.drive-handle:focus-visible::after{background:#7dd3fc}
-    #drive-resize-x{grid-area:1/2/4/3;cursor:col-resize}
-    #drive-resize-x::after{width:4px;height:40px}
-    #drive-resize-y{grid-area:2/1/3/4;cursor:row-resize}
-    #drive-resize-y::after{width:40px;height:4px}
     @media(max-width:620px){
       body.drive-page{padding:4px;gap:4px}
       .drive-toolbar{padding:4px}
@@ -150,6 +143,7 @@
       .drive-motors .manual-directions button{padding:2px;min-height:26px}
     }
   </style>
+  <link rel="stylesheet" href="plancia.css">
   <script src="runtime-config.js"></script>
 </head>
 <body>
@@ -376,8 +370,6 @@
       <div class="drive-toolbar" id="drive-toolbar"><button id="manual-connect" class="secondary" type="button">Collega Rover</button></div>
       <div class="drive-scroll" id="drive-scroll" tabindex="0" aria-label="Controlli e stato scorrevoli"><p id="manual-status" role="status">Rover scollegato.</p></div>
     </section>
-    <div class="drive-handle" id="drive-resize-x" role="separator" aria-controls="drive-map drive-guide" tabindex="0" aria-label="Larghezza pannelli" aria-orientation="vertical"></div>
-    <div class="drive-handle" id="drive-resize-y" role="separator" aria-controls="drive-map drive-motors" tabindex="0" aria-label="Altezza pannelli" aria-orientation="horizontal"></div>
   </main>
   <dialog id="rover-disconnect-dialog" class="panel" aria-labelledby="rover-disconnect-title">
     <h2 id="rover-disconnect-title">Collegamento Rover interrotto</h2>
@@ -386,6 +378,53 @@
   </dialog>
   <script src="guidance-view.js?v=3"></script>
   <script src="replay-lap-area.js?v=4"></script>
-  <script src="riproduzione.js?v=61"></script>
+  <template id="plancia">
+    <div class="presets">
+      <strong>Terminator · Riproduzione</strong>
+      <button title="Tutti gli strumenti">C1</button>
+      <button title="Mappa in primo piano">C2</button>
+      <button title="Videocamera in primo piano">C3</button>
+      <button id="overview" hidden>← Indietro</button>
+    </div>
+    <aside class="telemetry">
+      <div id="power"><small>Motori · SX / DX</small></div>
+      <div><small>Parametri ed errori</small>
+        <div>Laterale <b data-copy="cross"></b> · Confine <b data-copy="clearance"></b></div>
+        <div>Ping <b data-copy="replay-ping"></b></div>
+        <strong class="error" data-copy="reason-message"></strong>
+      </div>
+      <div><small>Percezione · solo avvisi</small>
+        <button id="sensors" aria-pressed="false">Mostra sensori</button>
+        <div id="alert-state">Nessun arresto automatico</div>
+      </div>
+      <div><label for="quick-pwm">Rettilinei <b id="quick-target"></b></label>
+        <input id="quick-pwm" type="range" min="40" max="70" disabled>
+        <button id="quick-apply" disabled>Applica e valida</button>
+      </div>
+    </aside>
+    <div class="instruments">
+      <section class="view"><button>USB 1 ↗</button>
+        <canvas id="camera" width="640" height="480"></canvas>
+        <footer><label><input id="people" type="checkbox" checked> YOLO</label>
+        <label><input type="checkbox" id="rays"> LiDAR</label> <span id="camera-status">Spenta</span></footer>
+      </section>
+      <section class="view"><button>Mappa RTK ↗</button></section>
+      <section class="view"><button>LiDAR ↗</button>
+        <canvas id="radar" width="520" height="520"></canvas>
+        <footer id="laser-status">In attesa · raggio 6 m</footer>
+      </section>
+      <section class="view"><button>Vista di guida ↗</button></section>
+    </div>
+    <nav class="sections">
+      <a href="#drive-motors">Guida manuale</a><a href="#parameters-card">Parametri</a>
+      <a href="#replay-drive">Registrazione</a><a href="#replay-diagnostics-status">Errori</a>
+      <a href="#replay-checks">Controlli</a><a href="#drive-nav">↑ Strumenti</a>
+    </nav>
+    <div class="columns"><div id="left">
+      <section class="panel" id="parameters-card"><h2>Parametri di guida</h2></section>
+    </div><div id="right"></div></div>
+  </template>
+  <script src="plancia.js"></script>
+  <script src="riproduzione.js?v=63"></script>
 </body>
 </html>

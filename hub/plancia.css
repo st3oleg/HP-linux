@@ -1,0 +1,79 @@
+body.drive-page.cockpit{
+  --bg:#081719;--card:#102729;--line:#294b4c;--soft:#a4bfbe;--mint:#87efc3;
+  display:block;height:auto;overflow:visible;padding:clamp(8px,1vw,20px);
+  background:var(--bg);color:#f2fbf9;font-size:15px;font-variant-numeric:tabular-nums
+}
+.cockpit .drive-board:not([hidden]){display:block}
+.safety-note{margin:8px 0;color:#c0d7d2;font-size:.86rem}
+.cockpit .drive-nav,.cockpit .sections,.presets{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.cockpit .drive-nav{padding:0 0 12px}
+.presets strong{font-size:1.35rem;margin-right:8px}
+.cockpit a{color:var(--mint);text-decoration:none}
+.cockpit a:hover{text-decoration:underline}
+.cockpit .muted,.cockpit small,.cockpit footer{color:var(--soft)}
+.cockpit button,.cockpit select,.cockpit input{box-sizing:border-box;padding:8px 12px;margin:3px;background:#193839;color:inherit;border:1px solid #396061;accent-color:var(--mint)}
+.cockpit button:enabled:hover{border-color:var(--mint)}
+.cockpit :is(.presets button[aria-pressed=true],#replay-start,#quick-apply,#replay-parameters-apply,#manual-connect,#sensors[aria-pressed=true]){
+  background:var(--mint);color:#072925;font-weight:700
+}
+.cockpit #replay-stop{min-width:100px}
+.cockpit #pad-stop{grid-area:2/2}
+.cockpit [data-drive=reverse]{grid-area:3/2}
+.cockpit [data-drive=right]{grid-area:2/3}
+.cockpit :is(#replay-stop,#pad-stop){font-weight:800;background:#ba2536;color:white;border-color:#ef5868}
+.cockpit :is(.drive-tile,.panel,.view,.telemetry,.drive-toolbar){background:var(--card);border:1px solid var(--line);border-radius:14px}
+.cockpit .drive-toolbar{position:sticky;top:0;z-index:1500;box-shadow:0 4px 14px #0006}
+.cockpit #replay-stop{order:-1}
+.cockpit #replay-drive-status{flex:1 1 190px;margin:0 8px;overflow-wrap:anywhere;max-height:4.5em;overflow:auto}
+.cockpit :is(section,details,dl,p,nav){scroll-margin-top:135px}
+.telemetry,.instruments,.columns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
+.telemetry{padding:14px}
+.telemetry>div{min-width:0;overflow-wrap:anywhere}
+.telemetry>div+div{padding-left:14px;border-left:1px solid var(--line)}
+.telemetry small,.telemetry label{display:block;letter-spacing:.06em;text-transform:uppercase;font-size:.78rem;margin:0 0 7px;color:var(--soft)}
+.telemetry .drive-pwm{justify-content:start;color:var(--mint);width:100%;font-size:clamp(20px,2.1vw,36px)}
+.cockpit #quick-pwm{width:96%;padding:0;display:block}
+.instruments{grid-auto-rows:clamp(280px,41vh,620px)}
+.instruments.focus{grid-template-columns:minmax(0,3fr) minmax(0,1fr);grid-template-rows:repeat(3,minmax(200px,23vh))}
+.focus .main-view{grid-area:1/1/4/2}
+.view{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;min-width:0;isolation:isolate}
+.cockpit .view>button{margin:0;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:650}
+.cockpit .view>button:hover{color:var(--mint)}
+.view>canvas{display:block;box-sizing:border-box;width:100%;height:100%;object-fit:contain;background:#051214}
+.view footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;font-size:.84rem}
+.view label{margin:0}
+.cockpit .view .drive-tile{grid-area:2/1/4/2;border:none;border-radius:0}
+.cockpit #drive-map-center,.cockpit #replay-trace-legend{z-index:1100}
+.cockpit #guidance-heading{display:none}
+.cockpit .guidance-panel{background:var(--bg)}
+.cockpit .guidance-header{justify-content:end}
+.cockpit .guidance-header button{padding:4px 10px}
+.columns{grid-template-columns:repeat(2,minmax(0,1fr))}
+.columns>div{min-width:0;overflow-wrap:anywhere}
+.cockpit .drive-controls,.cockpit .drive-motors-layout{display:block;overflow:visible}
+.cockpit .drive-scroll{padding:0;overflow:visible}
+.cockpit .drive-controls{border:0}
+.cockpit #replay-drive{margin:0;padding:18px}
+.cockpit .manual-directions{width:min(100%,390px)}
+.cockpit .manual-directions button{padding:10px 0;margin:0}
+.cockpit #manual-status{margin:0}
+.cockpit #replay-parameters{overflow:auto}
+.cockpit #replay-checks,.cockpit #replay-live-status dl{grid-template-columns:2fr 3fr}
+.cockpit dd{margin:0;min-width:0}
+@media(max-width:1050px){
+  .telemetry,.instruments{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .columns{grid-template-columns:minmax(0,1fr)}
+  .instruments.focus{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+}
+@media(max-width:660px){
+  .cockpit .drive-toolbar{padding:4px;gap:3px}
+  .cockpit .drive-toolbar button{font-size:.82rem;padding:6px;margin:0}
+  .cockpit #replay-stop{min-width:70px}
+  .instruments,.instruments.focus{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-auto-rows:310px}
+  .focus .main-view{grid-area:1/1;height:52vh}
+  .instruments.focus{grid-template-rows:52vh}
+  .telemetry{padding:8px}
+  .telemetry .drive-pwm{flex-wrap:wrap;gap:5px}
+  .telemetry>div+div{padding-left:6px}
+  .cockpit .manual-directions button{font-size:.8rem}
+}

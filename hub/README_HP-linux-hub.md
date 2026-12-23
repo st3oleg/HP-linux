@@ -6,6 +6,16 @@ Per avvio del Rover e stato dei dispositivi apri [dashboard.html](dashboard.html
 
 [Indice della cartella superiore](../README_HP-linux.md).
 
+## Plancia di Riproduzione
+
+**Stato 8.29.2** · Integrazione locale in [plancia.js](plancia.js) e [plancia.css](plancia.css). Verificati in Chrome i comandi con risposte simulate, la navigazione C1/C2/C3 e la separazione da Gestione. Serve il collaudo con entrambi i dispositivi aggiornati. Vedi il [riepilogo del progetto](../../boyz-terminator-main/Visione/WEB/Stato_progetto.md) nel workspace completo.
+
+Apri Gestione, scegli traccia e geofence e conferma. La pagina `/riproduzione.html` apre C1. C2 ingrandisce la mappa, C3 la videocamera. Seleziona un riquadro per ingrandirlo e **Indietro** per tornare a C1. Il cambio di vista conserva la sessione. I due cursori PWM modificano la stessa proposta. Premi **Applica e valida** a Rover fermo e verifica i valori confermati.
+
+**Mostra sensori** legge USB 1 e LiDAR tramite l’HP. Richiede un unico Rover configurato e il servizio di percezione già avviato in modalità live sul Raspberry. La pagina attende almeno 500 ms tra due richieste, scarta i dati oltre 1,5 s e disattiva la vista quando la scheda viene nascosta. Gli avvisi non arrestano il Rover. **STOP** e **Esc** mantengono il comando di arresto.
+
+Prova locale con Chrome e Playwright da HP-linux tramite `node tests/plancia.cjs`. Per includere Leaflet imposta `LEAFLET_DIR` sulla cartella che contiene `leaflet-1.9.4.js` e `leaflet-1.9.4.css`. Le risposte del Rover e i comandi motore sono simulati. Verificare su HP e Rover a macchina ferma prima della prova sul campo.
+
 ## Registrazione durante Riproduzione
 
 Collega il Rover in Riproduzione. Sotto i due download scegli **Registra traccia + LiDAR + USB 1** oppure **Registra tutto**. La seconda opzione richiede un Rover che dichiari la capacità `full_recording`. La scelta prima della partenza prepara la registrazione. Durante la marcia inizia da quel momento. Nessuno dei due pulsanti avvia o arresta la trazione.

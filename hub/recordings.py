@@ -252,6 +252,25 @@ def register_recordings(app, here, devices, connect):
     def replay_lap_area_js():
         return send_file(here / "replay-lap-area.js")
 
+    @app.get("/plancia.js")
+    @app.get("/plancia.css")
+    def cockpit_asset():
+        return send_file(here / request.path[1:])
+
+    @app.post("/api/v1/recordings/perception")
+    def perception_frame():
+        if request.headers.get("X-Map-Action") != "read-perception":
+            return jsonify(error="missing_action"), 403
+        if len(sources) != 1:
+            return jsonify(error="no_unique_rover"), 503
+        rover_id = next(iter(sources))
+        try:
+            frame = read_rover(sources[rover_id], "/api/replay/perception", 1_000_000,
+                               timeout=1, body=b"{}", token=devices[rover_id]["token"])
+        except (OSError, HTTPException, ValueError, RecursionError):
+            return jsonify(error="perception_unavailable"), 503
+        return jsonify(frame), 200, {"Cache-Control": "no-store"}
+
     @app.get("/guidance-view.js")
     def guidance_view_js():
         return send_file(here / "guidance-view.js")
