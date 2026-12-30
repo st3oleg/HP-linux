@@ -37,17 +37,6 @@ window.setupCockpit = function () {
   const grid = board.querySelector('.instruments');
   const views = [...grid.children];
   const sensors = setupDirectSensors();
-  // Il Telemetro del Rover dispone i controlli sopra il radar su schermi stretti.
-  const frame = $('lidar-frame');
-  const fitRadar = new ResizeObserver(([entry]) => {
-    const {width, height} = entry.contentRect;
-    if (!width || !height) return;
-    const scale = Math.min(1, width / 640, height / 680);
-    frame.style.width = width / scale + 'px';
-    frame.style.height = height / scale + 'px';
-    frame.style.transform = 'scale(' + scale + ')';
-  });
-  fitRadar.observe(frame.parentElement);
   views[1].append($('drive-map'));
   views[3].append($('drive-guide'));
   if (!window.L) {

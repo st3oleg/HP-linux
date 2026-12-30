@@ -11,6 +11,8 @@ COPY hub/prova-video-ws.html hub/prova-video-ws.js .
 COPY hub/prova-video-webrtc.html hub/prova-video-webrtc.js hub/video-trial.js .
 COPY hub/prova-c1.html hub/prova-c1.js hub/plancia.js hub/plancia.css hub/prova-sensori.html hub/sensori-diretti.js .
 COPY hub/guidance-view.js hub/guidance-chassis.json .
+COPY hub/strumenti/canale.js ./strumenti/
+COPY hub/strumenti/lidar/telemetro.js ./strumenti/lidar/
 RUN install -d -o 10001 -g 10001 -m 0750 /app/map-data
 USER 10001:10001
 CMD ["waitress-serve", "--listen=0.0.0.0:8080", "--max-request-body-size=5000000", "--call", "app:create_app"]

@@ -1,0 +1,52 @@
+# Strumenti di Prova C1
+
+## Stato dopo le fasi 1 e 2
+
+Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla riorganizzazione. Il branch di lavoro è `debug/c1-prova-hp`.
+
+| Componente | Dove intervenire |
+|---|---|
+| Invio e ricezione tra plancia e iframe | [canale.js](canale.js) |
+| Collegamento al Telemetro, ridimensionamento e diagnostica LiDAR | [lidar/telemetro.js](lidar/telemetro.js) |
+| Layout, selezione e ingrandimento delle viste | [plancia.js](../plancia.js) e [plancia.css](../plancia.css) |
+| Video USB 1 e registro condiviso | [sensori-diretti.js](../sensori-diretti.js) e [autopilota-video.js](../autopilota-video.js) |
+| Mappa, supervisione, tastiera e blocco delle interazioni | [prova-c1.js](../prova-c1.js) |
+| Vista di guida | [guidance-view.js](../guidance-view.js) |
+
+Il Telemetro è il primo iframe attivo. Il Rover serve la sua pagina. Video, mappa e vista di guida sono ancora nella plancia. Per ogni nuova estrazione creare una sottocartella dello strumento, aggiungere rotte esplicite in [app.py](../app.py) e includere i file in [Dockerfile](../Dockerfile) e [Dockerfile.dockerignore](../Dockerfile.dockerignore).
+
+## Comunicazione
+
+La plancia chiama `connectInstrument` una volta per iframe con l'URL configurato e i tipi di messaggio previsti. Il canale controlla origine esatta, finestra mittente e tipo. In uscita usa l'origine esplicita. Ogni strumento seleziona i propri campi e gestisce il caricamento del riquadro. Cambiare vista ridimensiona il riquadro esistente.
+
+Il Telemetro riceve `c1-lidar-log-control` con `active` booleano e risponde con `c1-lidar-log` di tipo `ready`, `sample` o `error`. Il registro conserva tempi, conteggi, stato e codici HTTP. Se il riquadro viene ricaricato durante la registrazione, la plancia rinnova la richiesta. Il collegamento diagnostico richiede il Telemetro del Rover con supporto a `c1-log=1`.
+
+La plancia conserva comandi, STOP, Esc, Spazio, watchdog e validazione delle richieste. Durante la guida blocca le interazioni nel Telemetro. I messaggi diagnostici non attivano comandi di movimento.
+
+## Collaudo e ripristino sull’HP
+
+Con trazione disabilitata aprire **Prova C1**, verificare video e LiDAR, poi premere **Registra 10 secondi**. Passare da C1 a C2 e C3 e tornare a C1. Scaricare il JSON e verificare gli eventi delle viste, i fotogrammi e i campioni LiDAR. Ripetere dalla pagina dei soli sensori se manca un flusso.
+
+Per ripristinare il riferimento HP a Rover fermo, controllare che `git status --short` sia vuoto ed eseguire dalla radice di HP-linux.
+
+```bash
+git fetch origin tag c1-prima-dei-moduli-238e72a
+git switch --detach c1-prima-dei-moduli-238e72a
+cd hub
+sudo docker compose --env-file .env up -d --build --wait --no-deps web
+```
+
+Per rientrare sul ramo di prova usare `git switch debug/c1-prova-hp` e ricostruire il servizio web.
+
+## Fasi successive
+
+3. Video WebRTC in una pagina dedicata.
+4. Consolidamento del Telemetro e verifica delle interazioni.
+5. Mappa RTK con posizione, traccia e geofence.
+6. Vista di guida.
+7. Telemetria dei motori, parametri ed errori.
+8. Registrazione e controlli.
+9. Parametri di guida.
+10. Interfaccia dei comandi manuali con validazione centrale.
+11. Percezione e sincronizzazione degli avvisi.
+12. Verifica delle disconnessioni, della tastiera e delle protezioni.

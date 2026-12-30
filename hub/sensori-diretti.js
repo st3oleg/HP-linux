@@ -5,8 +5,6 @@ function setupDirectSensors({restartForTest = false} = {}) {
   const origin = window.TERMINATOR_CONFIG?.roverHttpsOrigin;
   const endpoint = origin ? new URL('/usb1/whep', origin) : null;
   if (endpoint) endpoint.port = '8443';
-  const lidarFrame = document.getElementById('lidar-frame');
-  const lidarUrl = origin ? new URL('/telemetro.html', origin) : null;
   const recordButton = document.getElementById('record');
   const downloadButton = document.getElementById('download');
   const recordStatus = document.getElementById('record-status');
@@ -16,6 +14,15 @@ function setupDirectSensors({restartForTest = false} = {}) {
   let frames = 0;
   let lastFrame;
   let view = 'C1';
+  let lidar;
+  try {
+    lidar = setupLidarPanel(origin, record);
+  } catch (error) {
+    document.getElementById('lidar-panel').hidden = false;
+    document.getElementById('lidar-link').textContent = 'Telemetro non disponibile';
+    console.error('Avvio Telemetro', error);
+  }
+
   function setView(name) {
     view = name;
     record('view', name);
@@ -24,10 +31,6 @@ function setupDirectSensors({restartForTest = false} = {}) {
   function record(source, event, details = {}) {
     if (!recording) return;
     recording.events.push({time_ms: Math.round(performance.now() - recording.start), source, event, ...details});
-  }
-
-  function lidarLogging(active) {
-    if (lidarUrl) lidarFrame.contentWindow?.postMessage({type: 'c1-lidar-log-control', active}, lidarUrl.origin);
   }
 
   function videoSample() {
@@ -40,7 +43,7 @@ function setupDirectSensors({restartForTest = false} = {}) {
     videoSample();
     clearInterval(recording.videoTimer);
     clearTimeout(recording.stopTimer);
-    lidarLogging(false);
+    lidar?.setLogging(false);
     saved = {format: 'prova-c1-log-v1', started_at: recording.startedAt,
       duration_ms: Math.round(performance.now() - recording.start), reason, events: recording.events};
     recording = undefined;
@@ -58,7 +61,7 @@ function setupDirectSensors({restartForTest = false} = {}) {
     recordStatus.textContent = 'Registrazione in corso…';
     record('test', 'start', {restartForTest});
     if (!restartForTest) record('view', view);
-    lidarLogging(true);
+    lidar?.setLogging(true);
     if (restartForTest) {
       stop();
       updateVideo();
@@ -79,15 +82,6 @@ function setupDirectSensors({restartForTest = false} = {}) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-
-  window.addEventListener('message', event => {
-    if (!recording || event.origin !== lidarUrl?.origin || event.source !== lidarFrame.contentWindow) return;
-    const data = event.data;
-    if (data?.type !== 'c1-lidar-log' || !['ready', 'sample', 'error'].includes(data.kind)) return;
-    const {http, duration_ms, age_ms, rays, points, state, reason} = data;
-    record('lidar', data.kind, {http, duration_ms, age_ms, rays, points, state, reason});
-  });
-  lidarFrame.addEventListener('load', () => { if (recording) lidarLogging(true); });
 
   function stop() {
     if (!stopVideo) return;
@@ -116,15 +110,6 @@ function setupDirectSensors({restartForTest = false} = {}) {
         if (recording && frames === recording.startFrames + 1) record('video', 'first_frame');
       }
     });
-  }
-
-  if (lidarUrl) {
-    document.getElementById('lidar-link').href = lidarUrl;
-    lidarUrl.searchParams.set('c1-log', '1');
-    lidarFrame.src = lidarUrl;
-    document.getElementById('lidar-panel').hidden = false;
-  } else {
-    document.getElementById('lidar-link').textContent = 'Indirizzo del Rover non configurato';
   }
 
   document.addEventListener('visibilitychange', () => {
