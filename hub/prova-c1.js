@@ -2648,7 +2648,7 @@
     }, {passive: false});
     $('drive-map-center').onclick = () => $('center-trace').click();
 
-    window.setupCockpit(Boolean(canControl));
+    window.setupCockpit();
     const keys = {forward: 'W', left: 'A', reverse: 'S', right: 'D'};
     for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
       button.setAttribute('aria-label', button.textContent);

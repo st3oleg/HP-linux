@@ -9,7 +9,7 @@ COPY hub/recordings.py hub/vigneto.html hub/vineyard.js hub/registrazioni.html h
 COPY hub/replay-control-worker.js hub/replay-lap-area.js .
 COPY hub/prova-video-ws.html hub/prova-video-ws.js .
 COPY hub/prova-video-webrtc.html hub/prova-video-webrtc.js hub/video-trial.js .
-COPY hub/prova-c1.html hub/prova-c1.js hub/plancia.js hub/plancia.css hub/prova-sensori.html .
+COPY hub/prova-c1.html hub/prova-c1.js hub/plancia.js hub/plancia.css hub/prova-sensori.html hub/sensori-diretti.js .
 COPY hub/guidance-view.js hub/guidance-chassis.json .
 RUN install -d -o 10001 -g 10001 -m 0750 /app/map-data
 USER 10001:10001

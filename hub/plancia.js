@@ -1,5 +1,5 @@
 'use strict';
-window.setupCockpit = function (canControl) {
+window.setupCockpit = function () {
   const $ = id => document.getElementById(id);
   const board = $('drive-board');
   document.body.classList.add('cockpit');
@@ -36,6 +36,18 @@ window.setupCockpit = function (canControl) {
 
   const grid = board.querySelector('.instruments');
   const views = [...grid.children];
+  const sensors = setupDirectSensors();
+  // Il Telemetro del Rover dispone i controlli sopra il radar su schermi stretti.
+  const frame = $('lidar-frame');
+  const fitRadar = new ResizeObserver(([entry]) => {
+    const {width, height} = entry.contentRect;
+    if (!width || !height) return;
+    const scale = Math.min(1, width / 640, height / 680);
+    frame.style.width = width / scale + 'px';
+    frame.style.height = height / scale + 'px';
+    frame.style.transform = 'scale(' + scale + ')';
+  });
+  fitRadar.observe(frame.parentElement);
   views[1].append($('drive-map'));
   views[3].append($('drive-guide'));
   if (!window.L) {
@@ -47,9 +59,11 @@ window.setupCockpit = function (canControl) {
     grid.classList.toggle('focus', !!view);
     views.forEach(v => v.classList.toggle('main-view', v === view));
     $('overview').hidden = !view;
+    const index = [null, views[1], views[0]].indexOf(view);
+    presets.forEach((button, i) => button.setAttribute('aria-pressed', i === index));
+    sensors.setView(view ? ['C3', 'C2', 'LiDAR', 'Guida'][views.indexOf(view)] : 'C1');
   }
   function select(index) {
-    presets.forEach((b,i) => b.setAttribute('aria-pressed', i === index));
     show([null, views[1], views[0]][index]);
   }
   presets.forEach((b,i) => b.onclick = () => select(i));
@@ -99,117 +113,4 @@ window.setupCockpit = function (canControl) {
   };
   $('quick-apply').onclick = () => apply.click();
   sync();
-  setupPerception($, canControl);
 };
-
-function setupPerception($, canControl) {
-  const camera = $('camera').getContext('2d');
-  const radar = $('radar').getContext('2d');
-  const toggle = $('sensors');
-  let session, expiry, current;
-  toggle.disabled = !canControl;
-  function clear(message) {
-    current = null;
-    camera.clearRect(0,0,640,480);
-    radar.clearRect(0,0,520,520);
-    $('alert-state').textContent = 'Nessun arresto automatico';
-    $('alert-state').classList.remove('error');
-    $('camera-status').textContent = $('laser-status').textContent = message;
-  }
-  function draw() {
-    if (!current) return;
-    const {image, data} = current;
-    const {points,uv,tracks} = data.frame;
-    camera.drawImage(image,0,0);
-    radar.clearRect(0,0,520,520);
-    radar.strokeStyle = '#426865';
-    radar.fillStyle = '#a4bfbe';
-    radar.font = '16px system-ui';
-    for (let r=1;r<=6;r++) {
-      radar.beginPath();
-      radar.arc(260,260,40*r,0,Math.PI*2);
-      radar.stroke();
-      radar.fillText(r+' m',265,257-40*r);
-    }
-    radar.fillText('▲',252,266);
-    if (!data.lidar_error) {
-      radar.fillStyle = camera.fillStyle = '#64e7e1';
-      for (let i=0;i<points.length;i+=2) {
-        if (Math.hypot(points[i],points[i+1])<=600)
-          radar.fillRect(258+points[i]*.4,258-points[i+1]*.4,4,4);
-      }
-      if ($('rays').checked)
-        for(let i=0;i<uv.length;i+=2) camera.fillRect(uv[i],uv[i+1],4,4);
-    }
-    if (!$('people').checked) return;
-    camera.lineWidth = 3;
-    camera.font = 'bold 18px system-ui';
-    for (const track of tracks) {
-      const [x,y,x2,y2] = track.box;
-      const m = !data.lidar_error && track.state !== 'memoria' && track.misura;
-      const color = data.danger?.stop_simulato ? '#ff6767' : '#ffba62';
-      camera.strokeStyle = color;
-      camera.strokeRect(x,y,x2-x,y2-y);
-      const label = '#' + track.id + ' ' + (m ? m.distanza_m+' m' : track.state);
-      const top = Math.max(23,y);
-      camera.fillStyle = '#081719';
-      camera.fillRect(x,top-23,camera.measureText(label).width+10,23);
-      camera.fillStyle = radar.fillStyle = color;
-      camera.fillText(label,x+5,top-5);
-      if (m && m.distanza_m<=6) {
-        const front = Math.sqrt(Math.max(0,m.distanza_m**2-m.laterale_m**2));
-        radar.fillText('◆ '+track.id,253+m.laterale_m*40,266-front*40);
-      }
-    }
-  }
-  $('rays').onchange = $('people').onchange = draw;
-  async function poll(signal) {
-    const start = performance.now();
-    try {
-      const res = await fetch('/api/v1/recordings/perception', {
-        method:'POST', headers:{'X-Map-Action':'read-perception'},
-        signal:AbortSignal.any([signal, AbortSignal.timeout(1400)])
-      });
-      if (!res.ok) throw Error();
-      const data = await res.json();
-      if (data.mode !== 'live' || !Number.isFinite(data.age) || data.age<0 || data.error) throw Error();
-      const image = new Image();
-      image.src = 'data:image/jpeg;base64,'+data.jpeg;
-      await image.decode();
-      if (signal.aborted) return;
-      const remaining = 1500-data.age-(performance.now()-start);
-      if (remaining<=0 || image.width!==640 || image.height!==480) throw Error();
-      current = {data,image};
-      draw();
-      $('camera-status').textContent = (data.fps||0).toFixed(1)+' FPS · '+data.latency+' ms';
-      $('laser-status').textContent = data.lidar_error || '6 m · '+data.frame.points.length/2+' ritorni totali';
-      const alert = !!data.danger?.stop_simulato;
-      $('alert-state').classList.toggle('error',alert);
-      $('alert-state').textContent = alert ?
-        (data.danger.solo_memoria ? 'Pericolo in memoria' : 'Pericolo rilevato') + ' · nessun arresto automatico' :
-        (data.spatial?.state || 'Solo osservazione');
-      clearTimeout(expiry);
-      expiry = setTimeout(()=>clear('Dati scaduti'),remaining);
-    } catch {
-      if (!signal.aborted) clear('Dati non disponibili');
-    }
-    if (!signal.aborted) setTimeout(()=>{if (!signal.aborted) poll(signal);},500);
-  }
-  function stop() {
-    session?.abort();
-    session = null;
-    clearTimeout(expiry);
-    toggle.setAttribute('aria-pressed','false');
-    toggle.textContent = 'Mostra sensori';
-    clear('Vista disattivata');
-  }
-  toggle.onclick = () => {
-    if (session) return stop();
-    session = new AbortController();
-    toggle.setAttribute('aria-pressed','true');
-    toggle.textContent = 'Disattiva vista';
-    poll(session.signal);
-  };
-  document.addEventListener('visibilitychange',()=>{if (document.hidden) stop();});
-  window.addEventListener('pagehide',stop);
-}

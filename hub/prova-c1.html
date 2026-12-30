@@ -393,9 +393,10 @@
         <div>Ping <b data-copy="replay-ping"></b></div>
         <strong class="error" data-copy="reason-message"></strong>
       </div>
-      <div><small>Percezione · solo avvisi</small>
-        <button id="sensors" aria-pressed="false">Mostra sensori</button>
-        <div id="alert-state">Nessun arresto automatico</div>
+      <div><small>Diagnostica sensori</small>
+        <button id="record" type="button">Registra 10 secondi</button>
+        <button id="download" type="button" disabled>Scarica registro JSON</button>
+        <div id="record-status" role="status"></div>
       </div>
       <div><label for="quick-pwm">Rettilinei <b id="quick-target"></b></label>
         <input id="quick-pwm" type="range" min="40" max="70" disabled>
@@ -404,14 +405,15 @@
     </aside>
     <div class="instruments">
       <section class="view"><button>USB 1 ↗</button>
-        <canvas id="camera" width="640" height="480"></canvas>
-        <footer><label><input id="people" type="checkbox" checked> YOLO</label>
-        <label><input type="checkbox" id="rays"> LiDAR</label> <span id="camera-status">Spenta</span></footer>
+        <video id="player" autoplay playsinline muted aria-label="Video WebRTC USB 1"></video>
+        <footer id="video-status" role="status">Connessione al Rover…</footer>
       </section>
       <section class="view"><button>Mappa RTK ↗</button></section>
-      <section class="view"><button>LiDAR ↗</button>
-        <canvas id="radar" width="520" height="520"></canvas>
-        <footer id="laser-status">In attesa · raggio 6 m</footer>
+      <section class="view" id="lidar-panel"><button>LiDAR ↗</button>
+        <div class="lidar-display">
+          <iframe id="lidar-frame" title="Telemetro LiDAR del Rover" inert tabindex="-1"></iframe>
+        </div>
+        <footer><a id="lidar-link" target="_blank" rel="noopener">Apri Telemetro ↗</a></footer>
       </section>
       <section class="view"><button>Vista di guida ↗</button></section>
     </div>
@@ -424,6 +426,8 @@
       <section class="panel" id="parameters-card"><h2>Parametri di guida</h2></section>
     </div><div id="right"></div></div>
   </template>
+  <script src="/autopilota-video.js"></script>
+  <script src="/sensori-diretti.js"></script>
   <script src="plancia.js"></script>
   <script src="prova-c1.js?v=63"></script>
 </body>
