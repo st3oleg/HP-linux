@@ -416,6 +416,9 @@
           <iframe id="lidar-frame" title="Telemetro LiDAR del Rover" inert></iframe>
         </div>
         <footer><a id="lidar-link" target="_blank" rel="noopener">Apri Telemetro ↗</a>
+          <button type="button" id="lidar-reload">Ricollega LiDAR</button>
+          <span id="lidar-health">Attesa diagnostica…</span>
+          <span id="lidar-last-error"></span>
           <span id="lidar-readonly" hidden>Solo visualizzazione</span>
         </footer>
       </section>
@@ -432,9 +435,9 @@
   </template>
 
   <script src="/strumenti/canale.js"></script>
-  <script src="/strumenti/lidar/telemetro.js"></script>
-  <script src="/sensori-diretti.js?v=3"></script>
+  <script src="/strumenti/lidar/telemetro.js?v=4"></script>
+  <script src="/sensori-diretti.js?v=4"></script>
   <script src="plancia.js?v=2"></script>
-  <script src="prova-c1.js?v=63"></script>
+  <script src="prova-c1.js?v=64"></script>
 </body>
 </html>

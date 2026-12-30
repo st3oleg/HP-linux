@@ -26,14 +26,17 @@
   </section>
   <section id="lidar-panel" hidden>
     <h2>LiDAR</h2>
-    <p><a id="lidar-link" target="_blank" rel="noopener">Apri il Telemetro del Rover in una scheda</a></p>
+    <p><a id="lidar-link" target="_blank" rel="noopener">Apri il Telemetro del Rover in una scheda</a>
+          <button type="button" id="lidar-reload">Ricollega LiDAR</button>
+          <span id="lidar-health">Attesa diagnostica…</span>
+          <span id="lidar-last-error"></span></p>
     <iframe id="lidar-frame" title="Telemetro LiDAR del Rover"></iframe>
   </section>
 </main>
 <script src="/runtime-config.js"></script>
 
 <script src="/strumenti/canale.js"></script>
-<script src="/strumenti/lidar/telemetro.js"></script>
-<script src="/sensori-diretti.js?v=3"></script>
+<script src="/strumenti/lidar/telemetro.js?v=4"></script>
+<script src="/sensori-diretti.js?v=4"></script>
 <script>setupDirectSensors({restartForTest: true});</script>
 </html>

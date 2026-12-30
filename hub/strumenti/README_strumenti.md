@@ -1,6 +1,6 @@
 # Strumenti di Prova C1
 
-## Stato dopo la fase 3
+## Stato dopo la fase 4
 
 Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla riorganizzazione. Il branch di lavoro è `debug/c1-prova-hp`.
 
@@ -26,6 +26,12 @@ Il Telemetro riceve `c1-lidar-log-control` con `active` booleano e risponde con 
 
 La plancia conserva comandi, STOP, Esc, Spazio, watchdog e validazione delle richieste. Durante la guida blocca le interazioni nel Telemetro. I messaggi diagnostici non attivano comandi di movimento.
 
+## Fase 4 · Diagnostica del Telemetro
+
+La plancia ascolta gli esiti delle letture già eseguite dal Telemetro quando la scheda è visibile. Mostra il tempo di risposta e conserva in memoria l’ultimo problema con l’orario. Un registro avviato dopo il problema include un evento `previous_issue` con l’ora originale. Un timeout indica che una richiesta ha superato 1,1 s. Un campione può risultare scaduto anche con HTTP 200.
+
+Dopo tre secondi senza eventi controllare se la vista è in pausa. Se manca la diagnostica verificare che il Rover serva la versione con supporto a `c1-log=1`. A guida inattiva **Ricollega LiDAR** ricarica solo l’iframe e ripristina le opzioni iniziali del Telemetro. In officina i ritorni rappresentano anche pareti e oggetti. Una geometria inadatta al centraggio dei filari può produrre una stima incerta con il collegamento attivo.
+
 ## Collaudo e ripristino sull’HP
 
 Con trazione disabilitata aprire **Prova C1**, verificare video e LiDAR, poi premere **Registra 10 secondi**. Passare da C1 a C2 e C3 e tornare a C1. Scaricare il JSON e verificare gli eventi delle viste, i fotogrammi e i campioni LiDAR. Ripetere dalla pagina dei soli sensori se manca un flusso.
@@ -43,7 +49,6 @@ Per rientrare sul ramo di prova usare `git switch debug/c1-prova-hp` e ricostrui
 
 ## Fasi successive
 
-4. Consolidamento del Telemetro e verifica delle interazioni.
 5. Mappa RTK con posizione, traccia e geofence.
 6. Vista di guida.
 7. Telemetria dei motori, parametri ed errori.

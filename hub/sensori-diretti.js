@@ -41,13 +41,12 @@ function setupDirectSensors({restartForTest = false} = {}) {
     videoSample();
     clearInterval(recording.videoTimer);
     clearTimeout(recording.stopTimer);
-    lidar?.setLogging(false);
     saved = {format: 'prova-c1-log-v1', started_at: recording.startedAt,
       duration_ms: Math.round(performance.now() - recording.start), reason, events: recording.events};
     recording = undefined;
     recordButton.disabled = false;
     downloadButton.disabled = false;
-    const lidarReceived = saved.events.some(entry => entry.source === 'lidar' && entry.event !== 'ready');
+    const lidarReceived = saved.events.some(entry => entry.source === 'lidar' && ['sample', 'error'].includes(entry.event));
     recordStatus.textContent = lidarReceived ? 'Registro pronto' : 'Registro pronto · nessun campione diagnostico dal Telemetro';
   }
 
@@ -59,7 +58,7 @@ function setupDirectSensors({restartForTest = false} = {}) {
     recordStatus.textContent = 'Registrazione in corso…';
     record('test', 'start', {restartForTest});
     if (!restartForTest) record('view', view);
-    lidar?.setLogging(true);
+    lidar?.snapshot();
     if (restartForTest) {
       lastFrame = undefined;
       videoChannel.send({action: 'restart'});

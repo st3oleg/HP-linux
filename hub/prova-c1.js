@@ -2588,6 +2588,7 @@
     const locked = controlState !== 'idle' || manualBusy || stepBusy || runRequested;
     if (locked && document.activeElement === frame) frame.blur();
     frame.inert = locked;
+    $('lidar-reload').disabled = locked;
     $('lidar-readonly').hidden = !locked;
   }
 
