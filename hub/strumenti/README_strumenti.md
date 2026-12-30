@@ -77,6 +77,8 @@ La scadenza a 1500 ms include prudenzialmente età dichiarata, intero tempo dell
 
 ### Checklist unica delle fasi 4–11
 
+- [ ] A Rover fermo e trazione disabilitata scegliere traccia e geofence in Gestione. Verificare che i due pulsanti si abilitino insieme. Con **Valida e vai a Prova C1** controllare nome missione, traccia e geofence nella stessa scheda. La connessione può partire automaticamente. Non premere Avvia. La Vista di guida richiede i dati di guida del Rover.
+
 A Rover fermo, con trazione disabilitata e senza avviare la riproduzione, aprire **Prova C1** nella scheda della selezione di Gestione.
 
 - [ ] **LiDAR**. Verificare che i punti si aggiornino. Ingrandire il riquadro, cambiare e ripristinare una spunta. Premere **Ricollega LiDAR** e controllare che il video continui.

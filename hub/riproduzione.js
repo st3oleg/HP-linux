@@ -825,7 +825,7 @@
     $('delete-trace').disabled = !shared || !selectedHistoryKey() || savingTrace || deletingTrace || validating
       || manualBusy || stepBusy || controlState !== 'idle';
     if (management) {
-      $('open-replay').disabled = !selectedTrace || !$('saved-fences').value
+      $('open-c1').disabled = $('open-replay').disabled = !selectedTrace || !$('saved-fences').value
         || !fenceSignature || fenceSignature !== savedFenceSignature || validating
         || savingTrace || deletingTrace || undoTrace.length > 0;
     }
@@ -2746,7 +2746,10 @@
       $('open-replay').hidden = $('management-status').hidden = false;
       show('management-status', 'Scegli una traccia e un geofence salvato.');
       show('open-replay', 'Valida e vai a Riproduzione');
-      $('open-replay').onclick = async () => {
+      $('open-c1').hidden = false;
+      $('open-replay').onclick = () => openSelection('riproduzione.html');
+      $('open-c1').onclick = () => openSelection('prova-c1.html');
+      async function openSelection(destination) {
         const item = chosenMission();
         const feature = sharedFences[$('saved-fences').selectedIndex - 1];
         if (!item || !feature || $('open-replay').disabled) return;
@@ -2769,14 +2772,14 @@
             filename: item.filename, device: item.device_id,
             fence: confirmedFence, hub_selection: result.hub_selection,
           }));
-          location.assign('riproduzione.html');
+          location.assign(destination);
         } catch (error) {
           show('management-status', error.message);
         } finally {
           validating = false;
           refreshReady();
         }
-      };
+      }
     }
     if (canControl) {
       if (window.ReplayGuidanceView) {
