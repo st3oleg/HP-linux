@@ -49,6 +49,7 @@
   let geoRoute = null;
   let roverMarker = null;
   let roverMarkerTimer = null;
+  let followRover = true;
   let editedPoints = null;
   let editTool = null;
   let savingTrace = false;
@@ -1949,6 +1950,7 @@
     geoMap = L.map('geo-map', {scrollWheelZoom: true}).setView([45.9055, 12.438], 18);
     geoMap.attributionControl?.setPosition('bottomleft');
     geoMap.on('click', editTraceAt);
+    geoMap.on('dragstart', () => { followRover = false; });
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
       maxNativeZoom: 18, maxZoom: 22, attribution: 'Tiles © Esri',
     }).addTo(geoMap);
@@ -1977,6 +1979,7 @@
     clearTimeout(roverMarkerTimer);
     roverMarker?.remove();
     roverMarker = null;
+    show('rover-map-status', 'Posizione GPS non disponibile');
   }
 
   function updateDriveRover({gps, imu, timestamp}) {
@@ -1984,12 +1987,14 @@
     const fixAge = timestamp / 1000 - fix_timestamp;
     if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180
         || !Number.isFinite(fix_timestamp) || !Number.isFinite(fixAge) || fixAge < 0 || fixAge > 1.5
-        || !rtk_status || rtk_status === 'NO FIX') {
+        || (lat === 0 && lon === 0) || !rtk_status || rtk_status === 'NO FIX') {
       clearDriveRover();
       return;
     }
     if (!ensureMap()) return;
     const position = [lat, lon];
+    show('rover-map-status', `${rtk_status} · ${lat.toFixed(7)}, ${lon.toFixed(7)}`);
+    if (followRover && !geoRoute) geoMap.panTo(position, {animate: false});
     if (roverMarker) roverMarker.setLatLng(position);
     else {
       const icon = L.divIcon({
@@ -2398,8 +2403,10 @@
       if (recordedBounds?.isValid()) bounds.extend(recordedBounds);
       if (roverMarker) bounds.extend(roverMarker.getLatLng());
       geoMap.fitBounds(bounds.pad(0.25), {maxZoom: 19});
-    } else if (roverMarker) geoMap.setView(roverMarker.getLatLng(), 19);
-    else if (drivePage && geoMap) geoMap.setView([45.9055, 12.438], 18);
+    } else if (drivePage && geoMap) {
+      followRover = true;
+      if (roverMarker) geoMap.setView(roverMarker.getLatLng(), 19);
+    }
     else show('map-status', 'Seleziona prima una traccia con coordinate GPS.');
   };
   $('refresh-fences').onclick = () => {

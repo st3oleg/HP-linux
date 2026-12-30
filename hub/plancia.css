@@ -45,6 +45,7 @@ body.drive-page.cockpit{
 .view footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;font-size:.84rem}
 .view label{margin:0}
 .cockpit .view .drive-tile{grid-area:2/1/4/2;border:none;border-radius:0}
+.cockpit .view #drive-map{grid-row:2}
 .cockpit #drive-map-center,.cockpit #replay-trace-legend{z-index:1100}
 .cockpit #guidance-heading{display:none}
 .cockpit .guidance-panel{background:var(--bg)}
