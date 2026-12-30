@@ -75,6 +75,31 @@ window.setupCockpit = function () {
     new MutationObserver(copy).observe(src,{childList:true,subtree:true,characterData:true});
     copy();
   }
+  // Keep the original readout visible until the instrument renders its first snapshot.
+  function reading(name, fallback, ids) {
+    const frame = document.createElement('iframe');
+    frame.title = name;
+    frame.tabIndex = -1;
+    frame.inert = true;
+    fallback.after(frame);
+    const sources = ids.map($);
+    const sendValues = send => send({values:sources.map(node => node.textContent)});
+    const channel = connectInstrument(frame, new URL('/strumenti/telemetria/' + name + '.html', location.href), {
+      incoming:'c1-reading-size', outgoing:'c1-reading', onLoad:sendValues,
+      onMessage({height}) {
+        if (!Number.isInteger(height) || height < 1 || height > 1200) return;
+        frame.style.height = height + 'px';
+        fallback.hidden = true;
+      }
+    });
+    const observer = new MutationObserver(() => sendValues(channel.send));
+    for (const source of sources) observer.observe(source,{childList:true,subtree:true,characterData:true});
+  }
+  reading('motori', $('power'), ['drive-sx','drive-dx']);
+  reading('telemetria', $('ping-summary'), ['replay-ping']);
+  reading('parametri', $('parameter-summary'), ['cross','clearance']);
+  reading('errori', $('error-summary'), ['reason-message','reason-clock']);
+
   const quick = $('quick-pwm');
   const apply = $('replay-parameters-apply');
   const slider = () => $('parameter-straight_pwm_pct');

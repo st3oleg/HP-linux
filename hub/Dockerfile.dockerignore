@@ -28,6 +28,13 @@
 !hub/sensori-diretti.js
 !hub/strumenti/
 !hub/strumenti/canale.js
+!hub/strumenti/telemetria/
+!hub/strumenti/telemetria/errori.html
+!hub/strumenti/telemetria/lettura.css
+!hub/strumenti/telemetria/lettura.js
+!hub/strumenti/telemetria/motori.html
+!hub/strumenti/telemetria/parametri.html
+!hub/strumenti/telemetria/telemetria.html
 !hub/strumenti/vista-guida/
 !hub/strumenti/vista-guida/index.html
 !hub/strumenti/vista-guida/vista.js

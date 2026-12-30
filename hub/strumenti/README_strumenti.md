@@ -1,6 +1,6 @@
 # Strumenti di Prova C1
 
-## Stato dopo la fase 6
+## Stato dopo la fase 7
 
 Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla riorganizzazione. Il branch di lavoro è `debug/c1-prova-hp`.
 
@@ -43,7 +43,13 @@ Per vedere traccia e geofence confermare la selezione in Gestione e tornare a Pr
 
 La pagina `/strumenti/vista-guida/index.html` riusa il modello del Rover e il renderer di Riproduzione. Quando il riquadro invia `c1-guidance-ready`, la plancia ripristina fotogramma, eventuale motivo di arresto e zoom con `c1-guidance`. La plancia riceve la geometria dal Rover e gestisce i pulsanti, la rotellina, il focus e la supervisione. Il riquadro disegna i dati ricevuti e indica quando mostra l’ultimo fotogramma per perdita di collegamento.
 
-### Checklist unica delle fasi 4–6
+## Fase 7 · Letture della plancia
+
+Ogni pagina mostra solo i valori assegnati da [plancia.js](../plancia.js). Modificare [motori](telemetria/motori.html) per PWM SX/DX, [telemetria](telemetria/telemetria.html) per il ping, [parametri](telemetria/parametri.html) per errore laterale e distanza dal confine, [errori](telemetria/errori.html) per blocco e tempi. Conservare numero e ordine dei campi b in accordo con le sorgenti in plancia.
+
+[lettura.js](telemetria/lettura.js) riceve i testi tramite c1-reading e comunica solo l’altezza con c1-reading-size. Le letture originali rimangono visibili fino alla prima risposta. La plancia conserva comandi, validazione, STOP e gestione dei dati scaduti.
+
+### Checklist unica delle fasi 4–7
 
 A Rover fermo, con trazione disabilitata e senza avviare la riproduzione, aprire **Prova C1** nella scheda della selezione di Gestione.
 
@@ -53,6 +59,10 @@ A Rover fermo, con trazione disabilitata e senza avviare la riproduzione, aprire
 - [ ] **Continuità**. Premere **Registra 10 secondi**, passare da C1 a C2 e C3, poi tornare a C1. Verificare la continuità dei riquadri e scaricare il JSON. Il registro contiene video, LiDAR e cambi vista. Annotare separatamente eventuali anomalie di mappa e guida.
 
 La geometria di guida in movimento richiede una successiva prova autorizzata.
+
+- [ ] A trazione disabilitata controllare PWM SX/DX a riposo e confrontare ping, laterale e confine con Stato, inclusi i valori assenti.
+- [ ] Verificare che un eventuale blocco e i suoi tempi corrispondano a Stato e che il messaggio sparisca quando il blocco termina.
+- [ ] Cambiare vista e ridimensionare la finestra. Controllare che le letture si aggiornino senza doppioni o testi tagliati e che STOP resti accessibile. Non avviare la guida.
 
 ## Collaudo e ripristino sull’HP
 
@@ -71,7 +81,6 @@ Per rientrare sul ramo di prova usare `git switch debug/c1-prova-hp` e ricostrui
 
 ## Fasi successive
 
-7. Telemetria dei motori, parametri ed errori.
 8. Registrazione e controlli.
 9. Parametri di guida.
 10. Interfaccia dei comandi manuali con validazione centrale.

@@ -10,7 +10,7 @@ Per avvio del Rover e stato dei dispositivi apri [dashboard.html](dashboard.html
 
 Il pulsante **Prova C1** del dashboard apre [la plancia di prova](prova-c1.html). [plancia.js](plancia.js) gestisce le viste C1, C2 e C3. [prova-c1.js](prova-c1.js) mantiene la supervisione e i comandi. [sensori-diretti.js](sensori-diretti.js) coordina il [riquadro video WebRTC](strumenti/video/index.html), il Telemetro e il registro JSON di 10 s anche nella [prova dei soli sensori](prova-sensori.html).
 
-La [mappa RTK](strumenti/mappa/mappa.js) riceve posizione, traccia e geofence dalla plancia tramite il canale degli strumenti. Il pannello LiDAR indica durata della richiesta e ultimo problema. A guida inattiva **Ricollega LiDAR** ricarica il Telemetro. La [Vista di guida](strumenti/vista-guida/index.html) riceve i fotogrammi e lo zoom dalla plancia. Per il collaudo delle fasi 4–6 e per intervenire su un riquadro consulta [Strumenti della plancia](strumenti/README_strumenti.md). La guida descrive i messaggi tra pagine, il collaudo, il ripristino e le fasi successive.
+La [mappa RTK](strumenti/mappa/mappa.js) riceve posizione, traccia e geofence dalla plancia tramite il canale degli strumenti. Il pannello LiDAR indica durata della richiesta e ultimo problema. A guida inattiva **Ricollega LiDAR** ricarica il Telemetro. La [Vista di guida](strumenti/vista-guida/index.html) riceve i fotogrammi e lo zoom dalla plancia. Motori, telemetria, parametri ed errori hanno quattro iframe di sola lettura. Per il collaudo delle fasi 4–7 e per intervenire su un riquadro consulta [Strumenti della plancia](strumenti/README_strumenti.md). La guida descrive i messaggi tra pagine, il collaudo, il ripristino e le fasi successive.
 
 ## Registrazione durante Riproduzione
 
