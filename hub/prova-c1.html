@@ -257,6 +257,8 @@
       <p class="muted" id="replay-profile-limits" hidden></p>
       <button id="replay-parameters-apply" type="button" disabled>Applica e valida</button>
     </details>
+    <iframe id="capture-frame" title="Registrazione e controlli" hidden style="width:100%;border:0"></iframe>
+    <div id="capture-original">
     <p id="replay-interruptions" class="error" role="alert" hidden></p>
     <p id="replay-diagnostics-status" class="muted" role="status">Registrazione errori automatica attiva.</p>
     <button id="replay-diagnostics-download" type="button" class="secondary" disabled>Scarica registro errori</button>
@@ -285,6 +287,7 @@
       <dt>Bussola WT9011DCL</dt><dd id="check-orientation">○ In attesa</dd>
       <dt>Raccordo / ingresso</dt><dd id="check-alignment">○ In attesa</dd>
     </dl>
+    </div>
   </section>
   <section id="replay-live-status" class="panel">
     <h2>Stato</h2>
@@ -417,7 +420,7 @@
     </div>
     <nav class="sections">
       <a href="#drive-motors">Guida manuale</a><a href="#parameters-card">Parametri</a>
-      <a href="#replay-drive">Registrazione</a><a href="#replay-diagnostics-status">Errori</a>
+      <a href="#replay-drive">Registrazione</a><a href="#capture-frame" id="diagnostics-link">Errori</a>
       <a href="#replay-checks">Controlli</a><a href="#drive-nav">↑ Strumenti</a>
     </nav>
     <div class="columns"><div id="left">
@@ -428,7 +431,8 @@
   <script src="/strumenti/canale.js"></script>
   <script src="/strumenti/lidar/telemetro.js?v=4"></script>
   <script src="/sensori-diretti.js?v=4"></script>
+  <script src="/strumenti/registrazione/ponte.js"></script>
   <script src="plancia.js?v=7"></script>
-  <script src="prova-c1.js?v=66"></script>
+  <script src="prova-c1.js?v=68"></script>
 </body>
 </html>

@@ -1,0 +1,17 @@
+body{margin:0;color:#e4edf6;font:16px/1.35 system-ui;overflow-wrap:anywhere;display:flow-root}
+p{margin:10px 0}
+.muted{color:#a6bac7}
+.error{color:#fda4af}
+.ok{color:#86efac}
+dl{display:grid;grid-template-columns:2fr 3fr;gap:8px 12px}
+dd{margin:0}
+button,select{max-width:100%;padding:9px;border:0;border-radius:8px;background:#34465e;color:white;font:inherit;cursor:pointer}
+button:disabled,select:disabled{opacity:.55;cursor:default}
+.trace-downloads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.trace-downloads button{min-width:0;white-space:normal;overflow-wrap:anywhere;margin:0}
+#drive-rec,#drive-rec-all{padding:8px;font-size:.88rem;background:#34465e;color:white}
+#drive-rec-all{background:#11665a}
+.trace-downloads :is(#drive-rec,#drive-rec-all)[aria-pressed=true]{background:#923451}
+#drive-rec-status{font-size:.84rem;overflow-wrap:anywhere}
+#drive-rec-status[data-phase=active]{color:#86efac}
+#drive-rec-status:is([data-phase=error],[data-phase=warning],[data-phase=partial]){color:#fcd34d}

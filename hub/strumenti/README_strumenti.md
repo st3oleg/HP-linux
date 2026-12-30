@@ -1,6 +1,6 @@
 # Strumenti di Prova C1
 
-## Stato dopo la fase 7
+## Stato dopo la fase 8
 
 Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla riorganizzazione. Il branch di lavoro è `debug/c1-prova-hp`.
 
@@ -19,7 +19,7 @@ Video, Telemetro, mappa RTK e Vista di guida sono iframe indipendenti. Il Rover 
 
 ## Comunicazione
 
-La plancia chiama `connectInstrument` una volta per iframe con l'URL configurato e i tipi di messaggio previsti. Il canale controlla origine esatta, finestra mittente e tipo. In uscita usa l'origine esplicita. Ogni strumento seleziona i propri campi e gestisce il caricamento del riquadro. Cambiare vista ridimensiona il riquadro esistente.
+Per gli strumenti a messaggi la plancia chiama `connectInstrument` una volta per iframe con l'URL configurato e i tipi di messaggio previsti. Il canale controlla origine esatta, finestra mittente e tipo. In uscita usa l'origine esplicita. Ogni strumento seleziona i propri campi e gestisce il caricamento del riquadro. Cambiare vista ridimensiona il riquadro esistente.
 
 La pagina /strumenti/video/index.html funziona anche da sola. Il player si avvia quando la pagina è visibile e chiude la sessione quando viene nascosta. Comunica alla plancia gli eventi `c1-video` di tipo `status` e `frame` senza trasferire immagini. Il registro conta le notifiche nel browser. La pagina dei soli sensori richiede un riavvio del video tramite `c1-video-control` all’inizio della misura. Nella plancia la registrazione osserva la sessione già attiva. Il riquadro video lascia alla plancia la gestione dei clic e della tastiera.
 
@@ -49,7 +49,13 @@ Ogni pagina mostra solo i valori assegnati da [plancia.js](../plancia.js). Modif
 
 [lettura.js](telemetria/lettura.js) riceve i testi tramite c1-reading e comunica solo l’altezza con c1-reading-size. Le letture originali rimangono visibili fino alla prima risposta. La plancia conserva comandi, validazione, STOP e gestione dei dati scaduti.
 
-### Checklist unica delle fasi 4–7
+## Fase 8 · Registrazione e controlli
+
+A guida inattiva il [riquadro](registrazione/index.html) usa [stili propri](registrazione/pannello.css). Il [ponte nella plancia](registrazione/ponte.js) accede al documento della stessa origine e sincronizza pulsanti, selezione traccia, avvisi e otto verifiche. La plancia esegue le azioni sui controlli originali. Mantenere gli ID coerenti con capture-original quando si aggiunge un campo.
+
+Durante la guida o quando la plancia blocca gli strumenti, il pannello originale sostituisce l’iframe. Così la tastiera resta nella plancia e si può terminare la registrazione. Il pannello originale resta disponibile anche se il modulo non si carica. Il registro sensori da 10 secondi è separato.
+
+### Checklist unica delle fasi 4–8
 
 A Rover fermo, con trazione disabilitata e senza avviare la riproduzione, aprire **Prova C1** nella scheda della selezione di Gestione.
 
@@ -63,6 +69,10 @@ La geometria di guida in movimento richiede una successiva prova autorizzata.
 - [ ] A trazione disabilitata controllare PWM SX/DX a riposo e confrontare ping, laterale e confine con Stato, inclusi i valori assenti.
 - [ ] Verificare che un eventuale blocco e i suoi tempi corrispondano a Stato e che il messaggio sparisca quando il blocco termina.
 - [ ] Cambiare vista e ridimensionare la finestra. Controllare che le letture si aggiornino senza doppioni o testi tagliati e che STOP resti accessibile. Non avviare la guida.
+
+- [ ] A trazione disabilitata e senza avviare la guida, verificare gli otto controlli, gli avvisi, il collegamento Errori e la disponibilità dei pulsanti in base allo stato del Rover.
+- [ ] Se disponibili, selezionare due tracce, verificare CSV, traccia e registro errori. Cambiare vista e controllare che la selezione persista.
+- [ ] Nel collaudo delle protezioni della fase 12 verificare il passaggio ai controlli originali e il ritorno senza doppie azioni, inclusi stato registrazione, Esc e Spazio.
 
 ## Collaudo e ripristino sull’HP
 
@@ -81,7 +91,6 @@ Per rientrare sul ramo di prova usare `git switch debug/c1-prova-hp` e ricostrui
 
 ## Fasi successive
 
-8. Registrazione e controlli.
 9. Parametri di guida.
 10. Interfaccia dei comandi manuali con validazione centrale.
 11. Percezione e sincronizzazione degli avvisi.

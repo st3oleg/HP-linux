@@ -28,6 +28,10 @@
 !hub/sensori-diretti.js
 !hub/strumenti/
 !hub/strumenti/canale.js
+!hub/strumenti/registrazione/
+!hub/strumenti/registrazione/index.html
+!hub/strumenti/registrazione/ponte.js
+!hub/strumenti/registrazione/pannello.css
 !hub/strumenti/telemetria/
 !hub/strumenti/telemetria/errori.html
 !hub/strumenti/telemetria/lettura.css

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<title>Registrazione e controlli</title>
+<link rel="stylesheet" href="pannello.css">
+<body>
+    <p id="replay-interruptions" class="error" role="alert" hidden></p>
+    <p id="replay-diagnostics-status" class="muted" role="status">Registrazione errori automatica attiva.</p>
+    <button id="replay-diagnostics-download" type="button" class="secondary" disabled>Scarica registro errori</button>
+    <p id="replay-trace-status" class="muted" role="status" hidden></p>
+    <div id="replay-trace-history" hidden>
+      <label for="replay-trace-choice">Traccia percorsa</label>
+      <select id="replay-trace-choice"></select>
+    </div>
+    <div class="trace-downloads">
+      <button id="replay-trace-download" type="button" class="secondary" disabled>Scarica traccia percorsa</button>
+      <button id="replay-drive-download" type="button" class="secondary" disabled>Scarica dati guida (CSV)</button>
+      <button id="drive-rec" type="button" aria-pressed="false" disabled>● Registra traccia + LiDAR + USB 1</button>
+      <button id="drive-rec-all" type="button" aria-pressed="false" disabled>● Registra tutto</button>
+    </div>
+    <p id="drive-rec-status" class="muted" role="status">Collega il Rover per registrare</p>
+    <p id="centering-status" class="muted"></p>
+    <p class="muted">Registra tutto · USB 1, traccia, GPS RTK, IMU, LiDAR, scostamenti, PWM, velocità e stato RTCM sul Rover. La pausa chiude il file.</p>
+    <dl id="replay-checks" aria-label="Controlli di avvio">
+      <dt>Collegamento Rover</dt><dd id="check-link">○ In attesa</dd>
+      <dt>Traccia e margine</dt><dd id="check-mission">○ In attesa</dd>
+      <dt>Geofence a bordo</dt><dd id="check-fence">○ In attesa</dd>
+      <dt>Profilo motori</dt><dd id="check-profile">○ In attesa</dd>
+      <dt>GNSS RTK</dt><dd id="check-rtk">○ In attesa</dd>
+      <dt>Correzioni RTCM</dt><dd id="check-rtcm">○ In attesa</dd>
+      <dt>Bussola WT9011DCL</dt><dd id="check-orientation">○ In attesa</dd>
+      <dt>Raccordo / ingresso</dt><dd id="check-alignment">○ In attesa</dd>
+    </dl>
+</body>
+</html>

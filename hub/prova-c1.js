@@ -2591,6 +2591,8 @@
       if (locked && document.activeElement === panel) panel.blur();
       panel.inert = locked;
     }
+    $('capture-frame').inert = locked;
+    window.setCaptureLock?.(locked);
     $('lidar-reload').disabled = locked;
     $('lidar-readonly').hidden = !locked;
   }
@@ -2670,6 +2672,7 @@
     $('drive-map-center').onclick = () => $('center-trace').click();
 
     window.setupCockpit();
+    window.setupCapturePanel?.();
     setupMapPanel();
     guidanceView = setupGuidancePanel();
     updateInstrumentInteraction();
