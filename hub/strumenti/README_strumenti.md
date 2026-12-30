@@ -1,6 +1,6 @@
 # Strumenti di Prova C1
 
-## Stato dopo la fase 4
+## Stato dopo la fase 5
 
 Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla riorganizzazione. Il branch di lavoro è `debug/c1-prova-hp`.
 
@@ -11,10 +11,11 @@ Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla
 | Layout, selezione e ingrandimento delle viste | [plancia.js](../plancia.js) e [plancia.css](../plancia.css) |
 | Video USB 1 | [Pagina indipendente](video/index.html) e [gestione WebRTC](video/video.js) |
 | Registro e player condiviso | [sensori-diretti.js](../sensori-diretti.js) e [autopilota-video.js](../autopilota-video.js) |
-| Mappa, supervisione, tastiera e blocco delle interazioni | [prova-c1.js](../prova-c1.js) |
+| Mappa RTK | [Interfaccia](mappa/index.html) e [livelli Leaflet](mappa/mappa.js) |
+| Supervisione, tastiera e blocco delle interazioni | [prova-c1.js](../prova-c1.js) |
 | Vista di guida | [guidance-view.js](../guidance-view.js) |
 
-Video e Telemetro sono iframe indipendenti. Il Rover serve il Telemetro. L’HP serve la pagina video, che riceve la USB 1 direttamente dal Rover sulla porta 8443 al percorso /usb1/whep. Mappa e vista di guida sono ancora nella plancia. Per ogni nuova estrazione creare una sottocartella dello strumento, aggiungere rotte esplicite in [app.py](../app.py) e includere i file in [Dockerfile](../Dockerfile) e [Dockerfile.dockerignore](../Dockerfile.dockerignore).
+Video, Telemetro e mappa RTK sono iframe indipendenti. Il Rover serve il Telemetro. L’HP serve la pagina video, che riceve la USB 1 direttamente dal Rover sulla porta 8443 al percorso /usb1/whep. La vista di guida è ancora nella plancia. Per ogni nuova estrazione creare una sottocartella dello strumento, aggiungere rotte esplicite in [app.py](../app.py) e includere i file in [Dockerfile](../Dockerfile) e [Dockerfile.dockerignore](../Dockerfile.dockerignore).
 
 ## Comunicazione
 
@@ -31,6 +32,12 @@ La plancia conserva comandi, STOP, Esc, Spazio, watchdog e validazione delle ric
 La plancia ascolta gli esiti delle letture già eseguite dal Telemetro quando la scheda è visibile. Mostra il tempo di risposta e conserva in memoria l’ultimo problema con l’orario. Un registro avviato dopo il problema include un evento `previous_issue` con l’ora originale. Un timeout indica che una richiesta ha superato 1,1 s. Un campione può risultare scaduto anche con HTTP 200.
 
 Dopo tre secondi senza eventi controllare se la vista è in pausa. Se manca la diagnostica verificare che il Rover serva la versione con supporto a `c1-log=1`. A guida inattiva **Ricollega LiDAR** ricarica solo l’iframe e ripristina le opzioni iniziali del Telemetro. In officina i ritorni rappresentano anche pareti e oggetti. Una geometria inadatta al centraggio dei filari può produrre una stima incerta con il collegamento attivo.
+
+## Fase 5 · Mappa RTK
+
+Il riquadro /strumenti/mappa/index.html carica Leaflet e le immagini satellitari. La plancia riceve la telemetria del Rover, controlla il fix e convalida la selezione della missione. Alla ricezione di `c1-map-ready` invia con `c1-map` lo stato corrente, poi i singoli aggiornamenti. I punti della traccia usano latitudine e longitudine. Il geofence usa l’ordine GeoJSON longitudine e latitudine. La mappa mostra anche il tratto di avvicinamento, il percorso registrato e i picchi di scostamento.
+
+Per vedere traccia e geofence confermare la selezione in Gestione e tornare a Prova C1 nella stessa scheda. Senza traccia, la mappa segue il Rover fino al trascinamento manuale. **Centra** ripristina il seguito o inquadra la traccia con il Rover. **C2** ingrandisce la mappa. Durante la guida il riquadro resta in sola visualizzazione per mantenere la tastiera nella plancia. Con dati GPS scaduti il marcatore scompare.
 
 ## Collaudo e ripristino sull’HP
 
@@ -49,7 +56,6 @@ Per rientrare sul ramo di prova usare `git switch debug/c1-prova-hp` e ricostrui
 
 ## Fasi successive
 
-5. Mappa RTK con posizione, traccia e geofence.
 6. Vista di guida.
 7. Telemetria dei motori, parametri ed errori.
 8. Registrazione e controlli.

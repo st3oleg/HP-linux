@@ -39,10 +39,6 @@ window.setupCockpit = function () {
   const sensors = setupDirectSensors();
   views[1].append($('drive-map'));
   views[3].append($('drive-guide'));
-  if (!window.L) {
-    $('drive-map-center').disabled = true;
-    $('drive-map').append('Mappa non disponibile · verifica la connessione');
-  }
   const presets = [...document.querySelectorAll('.presets button:not(#overview)')];
   function show(view) {
     grid.classList.toggle('focus', !!view);

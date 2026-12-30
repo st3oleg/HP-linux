@@ -4,10 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Prova C1 · Terminator</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css">
-  <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.min.js"></script>
   <style>
     :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1220;color:#e5edf8}
     body{max-width:1800px;margin:0 auto;padding:20px;line-height:1.45}
@@ -99,9 +95,6 @@
     .drive-tile{min-width:0;min-height:0;position:relative;overflow:hidden;border:1px solid #30435c;border-radius:10px;background:#101b2c}
     .drive-map{grid-area:1/1}
     .drive-map #geo-map{position:absolute;inset:0;aspect-ratio:auto}
-    .replay-rover-marker svg{display:block;fill:#38bdf8;stroke:#0f172a;stroke-width:1.75;filter:drop-shadow(0 1px 3px #0f172a)}
-    .replay-rover-marker .replay-rover-arrow,.replay-rover-marker.has-heading .replay-rover-dot{display:none}
-    .replay-rover-marker.has-heading .replay-rover-arrow{display:block}
     #drive-map-center{position:absolute;top:8px;right:8px;z-index:1;margin:0}
     #replay-trace-legend{position:absolute;right:8px;bottom:8px;z-index:1;margin:0;padding:4px 8px;border-radius:6px;background:#101b2c}
     #replay-trace-legend span{display:inline-block;margin:0 4px 0 8px;font-weight:bold}
@@ -143,7 +136,7 @@
       .drive-motors .manual-directions button{padding:2px;min-height:26px}
     }
   </style>
-  <link rel="stylesheet" href="plancia.css?v=3">
+  <link rel="stylesheet" href="plancia.css?v=5">
   <script src="runtime-config.js"></script>
 </head>
 <body>
@@ -336,6 +329,7 @@
   </nav>
   <main class="drive-board" id="drive-board" hidden aria-label="Riproduzione della traccia">
     <section class="drive-tile drive-map" id="drive-map" aria-label="Mappa della missione">
+      <iframe id="rtk-frame" title="Mappa RTK del Rover" inert></iframe>
       <button id="drive-map-center" class="secondary" type="button">Centra</button>
       <p id="replay-trace-legend" hidden><span class="trace-reference-key" aria-hidden="true">━</span>Traccia manuale <span class="trace-recorded-key" aria-hidden="true">━</span>Percorsa <span id="replay-peak-legend" hidden><span class="trace-peak-key" aria-hidden="true">●</span>Picchi di scostamento</span></p>
     </section>
@@ -437,7 +431,7 @@
   <script src="/strumenti/canale.js"></script>
   <script src="/strumenti/lidar/telemetro.js?v=4"></script>
   <script src="/sensori-diretti.js?v=4"></script>
-  <script src="plancia.js?v=2"></script>
-  <script src="prova-c1.js?v=64"></script>
+  <script src="plancia.js?v=5"></script>
+  <script src="prova-c1.js?v=65"></script>
 </body>
 </html>

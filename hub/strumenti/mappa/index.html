@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mappa RTK · Terminator</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  body { margin:0; color:white; background:#0d192a; font:14px system-ui }
+  #geo-map { height:100vh }
+  #notice { position:absolute; bottom:24px; left:8px; z-index:1000; background:#102729; padding:6px; pointer-events:none }
+    .replay-rover-marker svg{display:block;fill:#38bdf8;stroke:#0f172a;stroke-width:1.75;filter:drop-shadow(0 1px 3px #0f172a)}
+    .replay-rover-marker .replay-rover-arrow,.replay-rover-marker.has-heading .replay-rover-dot{display:none}
+    .replay-rover-marker.has-heading .replay-rover-arrow{display:block}
+</style>
+<div id="geo-map"></div>
+<output id="notice">Caricamento mappa…</output>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="mappa.js"></script>
+</html>

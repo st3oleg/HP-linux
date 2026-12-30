@@ -47,9 +47,25 @@
   let selectedSource = null;
   let geoMap = null;
   let geoRoute = null;
-  let roverMarker = null;
-  let roverMarkerTimer = null;
-  let followRover = true;
+  let roverMarkerTimer;
+  let mapChannel;
+  const mapState = {fence:null, route:[], approach:null, rover:null, trail:[], peaks:[]};
+  function mapUpdate(kind, value) {
+    if (Object.hasOwn(mapState, kind)) mapState[kind] = value;
+    mapChannel?.send({kind, value});
+  }
+
+  function setupMapPanel() {
+    const frame = $('rtk-frame');
+    mapChannel = connectInstrument(frame, new URL('/strumenti/mappa/index.html', location.origin), {
+      incoming: 'c1-map-ready',
+      outgoing: 'c1-map',
+      onMessage() {
+        for (const [kind, value] of Object.entries(mapState)) mapChannel.send({kind, value});
+        mapUpdate('center');
+      }
+    });
+  }
   let editedPoints = null;
   let editTool = null;
   let savingTrace = false;
@@ -65,7 +81,6 @@
   let localFenceSource = '';
   let hasLoaded = false;
   let headingMeasurement = null;
-  let approachLayer = null;
   let controlSocket = null;
   let controlState = 'idle';
   const roverLinkDelayMs = 2000;
@@ -143,10 +158,8 @@
   let repeatLoop = false;
   const traceRecordings = [];
   let activeTraceSegment = null;
-  let recordedTraceLayer = null;
-  let recordedPeaksLayer = null;
+  let trailVisible = false;
   let recordedTraceSection = null;
-  const recordedTraceStyle = {color: '#e879f9', weight: 3, interactive: false, pmIgnore: true};
   const peaksPerPage = 2;
   const replayNumber = new Intl.NumberFormat('it-IT', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   let presets = [];
@@ -437,10 +450,10 @@
     const recorded = activeTraceSegment.samples;
     const selectedRecording = chosenRecordedTrace();
     const isSelected = selectedRecording?.segments.includes(activeTraceSegment);
-    const plotLive = isSelected && geoMap;
+    const plotLive = isSelected && mapChannel;
     const previousPeaks = activeTraceSegment.lapArea?.peaks;
     let areaChanged = false;
-    if (plotLive && !recordedTraceLayer) renderRecordedTrace();
+    if (plotLive && !trailVisible) renderRecordedTrace();
     for (const sample of samples) {
       const previous = recorded.at(-1);
       if (sample.sequence <= (previous?.sequence ?? -1)) continue;
@@ -473,26 +486,18 @@
     return traceRecordings[$('replay-trace-choice').value];
   }
 
-  function plotTraceSample(sample, previous) {
+  function plotTraceSample(sample, previous, redraw = false) {
     if (!sample.fix_valid) {
       recordedTraceSection = null;
       return;
     }
-    const position = [sample.lat, sample.lon];
-    if (!recordedTraceSection || sample.sequence !== (previous?.sequence ?? -1) + 1) {
-      const marker = L.circleMarker(position, {...recordedTraceStyle, radius: 3, fillOpacity: 1});
-      recordedTraceLayer.addLayer(marker);
-      recordedTraceSection = {position, marker, line: null};
-      $('replay-trace-legend').hidden = false;
-    } else if (sample.fix_timestamp !== previous.fix_timestamp) {
-      if (recordedTraceSection.line) recordedTraceSection.line.addLatLng(position);
-      else {
-        recordedTraceLayer.removeLayer(recordedTraceSection.marker);
-        const line = L.polyline([recordedTraceSection.position, position], recordedTraceStyle);
-        recordedTraceLayer.addLayer(line);
-        recordedTraceSection.line = line;
-      }
-    }
+    const start = !recordedTraceSection || !previous || sample.sequence !== previous.sequence + 1;
+    if (!start && sample.fix_timestamp === previous.fix_timestamp) return;
+    const point = {position: [sample.lat, sample.lon], start};
+    recordedTraceSection = point;
+    mapState.trail.push(point);
+    if (!redraw) mapUpdate('point', point);
+    $('replay-trace-legend').hidden = false;
   }
 
   function renderRecordedTrace(redraw = true) {
@@ -511,36 +516,37 @@
         : `${count} campioni in memoria. Scarica la traccia per conservarla.`);
     } else show('replay-trace-status', 'La registrazione parte con Avvia riproduzione.');
 
-    if (!redraw && recordedTraceLayer) {
+    if (!redraw && trailVisible) {
       renderTracePeaks(recording);
       return;
     }
-    recordedTraceLayer?.remove();
-    recordedTraceLayer = null;
+    mapState.trail = [];
+    trailVisible = Boolean(mapChannel && recording);
     $('replay-trace-legend').hidden = true;
-    if (!geoMap || !recording) {
+    if (!trailVisible) {
+      mapUpdate('trail', []);
       renderTracePeaks(recording);
       return;
     }
-    recordedTraceLayer = L.featureGroup().addTo(geoMap);
     for (const {samples} of segments) {
       recordedTraceSection = null;
       let previous = null;
       for (const sample of samples) {
-        plotTraceSample(sample, previous);
+        plotTraceSample(sample, previous, true);
         previous = sample;
       }
     }
+    mapUpdate('trail', mapState.trail);
     renderTracePeaks(recording);
   }
 
   function renderTracePeaks(recording) {
-    recordedPeaksLayer?.clearLayers();
+    const markers = [];
     const summary = recording?.lapArea;
     const peaks = summary?.peaks ?? [];
     $('replay-peaks').hidden = !peaks.length;
-    $('replay-peak-legend').hidden = !geoMap || !peaks.length;
-    if (!peaks.length) return;
+    $('replay-peak-legend').hidden = !mapChannel || !peaks.length;
+    if (!peaks.length) return mapUpdate('peaks', []);
     const lastPage = Math.ceil(peaks.length / peaksPerPage) - 1;
     const page = Math.min(recording.peakPage ?? 0, lastPage);
     const first = page * peaksPerPage;
@@ -550,9 +556,7 @@
     const count = first + 1 === end ? `${end} di ${peaks.length}` : `${first + 1}–${end} di ${peaks.length}`;
     if ($('replay-peaks-count').textContent !== count) show('replay-peaks-count', count);
 
-    if (geoMap) recordedPeaksLayer ??= L.featureGroup().addTo(geoMap);
     const list = $('replay-peaks-list');
-    let firstMarker;
     for (let index = first; index < end; index++) {
       const {lat, lon, progress, distance} = peaks[index];
       const lap = summary.cyclic ? Math.floor(progress / summary.length) : 0;
@@ -561,26 +565,17 @@
         : `m ${replayNumber.format(station)}`;
       const label = `Picco ${index + 1} · ${replayNumber.format(distance * 100)} cm · ${where}`;
       const position = [lat, lon];
-      let marker;
-      if (geoMap) {
-        marker = L.circleMarker(position, {
-          radius: 5, color: '#431407', weight: 1.5, fillColor: '#fb923c', fillOpacity: 1, pmIgnore: true,
-        }).bindTooltip(label).addTo(recordedPeaksLayer);
-        firstMarker ??= marker;
-      }
+      markers.push({position, label});
       const row = list.children[index - first] ?? list.appendChild(document.createElement('li'));
       const button = row.firstElementChild ?? row.appendChild(document.createElement('button'));
       button.type = 'button';
       button.className = 'secondary';
-      button.disabled = !marker;
+      button.disabled = !mapChannel;
       if (button.textContent !== label) button.textContent = label;
-      button.onclick = marker ? () => {
-        geoMap.panTo(position);
-        marker.openTooltip();
-      } : null;
+      button.onclick = () => mapUpdate('peak', index - first);
     }
     while (list.children.length > end - first) list.lastElementChild.remove();
-    firstMarker?.bringToFront();
+    mapUpdate('peaks', markers);
   }
 
   function changePeakPage(direction) {
@@ -821,7 +816,7 @@
         || (controlState === 'measuring' && button.dataset.drive !== 'forward');
     }
     if (drivePage) {
-      updateLidarInteraction();
+      updateInstrumentInteraction();
       $('replay-stop').disabled = !manualBusy && !stepBusy
         && !['preparing', 'ready', 'running', 'stopping', 'reconnecting'].includes(controlState);
       refreshParameterControls();
@@ -936,10 +931,7 @@
     if (['preparing', 'ready', 'running'].includes(controlState)) {
       stopReplay('Configurazione cambiata. Valida di nuovo.');
     }
-    if (approachLayer) {
-      approachLayer.remove();
-      approachLayer = null;
-    }
+    mapUpdate('approach', null);
     show('approach-status', null);
     markCheck('position-check', null, 'Da validare');
     for (const name of validationChecks) markCheck('check-' + name, null, 'In attesa');
@@ -991,9 +983,7 @@
 
   function drawApproach(segment, detail) {
     show('approach-status', detail);
-    if (segment && geoMap) {
-      approachLayer = L.polyline(segment, { color: '#f59e0b', dashArray: '6 6' }).addTo(geoMap);
-    }
+    mapUpdate('approach', segment || null);
   }
 
   function confirmReplayExit(event) {
@@ -1879,7 +1869,8 @@
     undoTrace.length = redoTrace.length = 0;
     setTraceTool(null, 'Seleziona una traccia.');
     show('trace-title', '');
-    if (geoMap && geoRoute) { geoMap.removeLayer(geoRoute); geoRoute = null; }
+    if (drivePage) mapUpdate('route', []);
+    else if (geoMap && geoRoute) { geoMap.removeLayer(geoRoute); geoRoute = null; }
     refreshReady();
   }
   async function selectHistory() {
@@ -1951,7 +1942,6 @@
     geoMap = L.map('geo-map', {scrollWheelZoom: true}).setView([45.9055, 12.438], 18);
     geoMap.attributionControl?.setPosition('bottomleft');
     geoMap.on('click', editTraceAt);
-    geoMap.on('dragstart', () => { followRover = false; });
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
       maxNativeZoom: 18, maxZoom: 22, attribution: 'Tiles © Esri',
     }).addTo(geoMap);
@@ -1978,8 +1968,7 @@
   }
   function clearDriveRover() {
     clearTimeout(roverMarkerTimer);
-    roverMarker?.remove();
-    roverMarker = null;
+    mapUpdate('rover', null);
     show('rover-map-status', 'Posizione GPS non disponibile');
   }
 
@@ -1992,27 +1981,12 @@
       clearDriveRover();
       return;
     }
-    if (!ensureMap()) return;
-    const position = [lat, lon];
     show('rover-map-status', `${rtk_status} · ${lat.toFixed(7)}, ${lon.toFixed(7)}`);
-    if (followRover && !geoRoute) geoMap.panTo(position, {animate: false});
-    if (roverMarker) roverMarker.setLatLng(position);
-    else {
-      const icon = L.divIcon({
-        className: 'replay-rover-marker',
-        html: '<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">'
-          + '<circle class="replay-rover-dot" cx="12" cy="12" r="5"/>'
-          + '<path class="replay-rover-arrow" d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>',
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
-      });
-      roverMarker = L.marker(position, {icon, title: 'Posizione Rover', pmIgnore: true, interactive: false}).addTo(geoMap);
-    }
-    const heading = imu?.source === 'WT9011DCL' ? imu.heading_deg : null;
-    const validHeading = Number.isFinite(heading) && heading >= 0 && heading < 360;
-    const element = roverMarker.getElement();
-    element.classList.toggle('has-heading', validHeading);
-    element.firstElementChild.style.transform = validHeading ? 'rotate(' + heading + 'deg)' : '';
+    mapUpdate('rover', {
+      position: [lat, lon],
+      heading: imu?.source === 'WT9011DCL' ? imu.heading_deg : null,
+      expires: Date.now() + roverLinkDelayMs
+    });
     clearTimeout(roverMarkerTimer);
     roverMarkerTimer = setTimeout(clearDriveRover, roverLinkDelayMs);
   }
@@ -2071,6 +2045,7 @@
     } catch (error) { show('fence-status', error.message); }
   }
   function showFenceOnMap(value) {
+    if (drivePage) return mapUpdate('fence', value?.geometry ?? value);
     if (!ensureMap()) return;
     fenceLayers.clearLayers();
     if (!value) return;
@@ -2083,6 +2058,7 @@
   }
   function drawGeoMap(points, fit = true) {
     clearApproachPreview();
+    if (drivePage) return mapUpdate('route', points.map(point => [Number(point.lat), Number(point.lon)]));
     if (!ensureMap() || !points.length) return;
     if (geoRoute) geoMap.removeLayer(geoRoute);
     const latlngs = points.map(point => [Number(point.lat), Number(point.lon)]);
@@ -2398,16 +2374,8 @@
     applyFence(null, localFenceSource, false);
   };
   $('center-trace').onclick = () => {
-    if (geoMap && geoRoute) {
-      const bounds = geoRoute.getBounds();
-      const recordedBounds = recordedTraceLayer?.getBounds();
-      if (recordedBounds?.isValid()) bounds.extend(recordedBounds);
-      if (roverMarker) bounds.extend(roverMarker.getLatLng());
-      geoMap.fitBounds(bounds.pad(0.25), {maxZoom: 19});
-    } else if (drivePage && geoMap) {
-      followRover = true;
-      if (roverMarker) geoMap.setView(roverMarker.getLatLng(), 19);
-    }
+    if (drivePage) mapUpdate('center');
+    else if (geoMap && geoRoute) geoMap.fitBounds(geoRoute.getBounds().pad(0.25), {maxZoom:19});
     else show('map-status', 'Seleziona prima una traccia con coordinate GPS.');
   };
   $('refresh-fences').onclick = () => {
@@ -2581,13 +2549,15 @@
       : 'Seleziona una missione in Gestione.');
   }
 
-  function updateLidarInteraction() {
+  function updateInstrumentInteraction() {
     const frame = $('lidar-frame');
     if (!frame) return;
     // Durante la guida Esc e Spazio devono restare disponibili alla plancia.
     const locked = controlState !== 'idle' || manualBusy || stepBusy || runRequested;
-    if (locked && document.activeElement === frame) frame.blur();
-    frame.inert = locked;
+    for (const panel of [frame, $('rtk-frame')]) {
+      if (locked && document.activeElement === panel) panel.blur();
+      panel.inert = locked;
+    }
     $('lidar-reload').disabled = locked;
     $('lidar-readonly').hidden = !locked;
   }
@@ -2602,7 +2572,6 @@
       lidarLink.href = new URL('/telemetro.html', config.roverHttpsOrigin).href;
       lidarLink.hidden = false;
     }
-    $('drive-map').prepend($('geo-map'));
     $('drive-motors-layout').append($('replay-live-status'));
     $('drive-toolbar').append($('replay-stop'));
     $('drive-scroll').append($('fence-status'), $('replay-heading-calibration'), $('replay-live-actions'),
@@ -2668,7 +2637,8 @@
     $('drive-map-center').onclick = () => $('center-trace').click();
 
     window.setupCockpit();
-    updateLidarInteraction();
+    setupMapPanel();
+    updateInstrumentInteraction();
     const keys = {forward: 'W', left: 'A', reverse: 'S', right: 'D'};
     for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
       button.setAttribute('aria-label', button.textContent);
@@ -2714,7 +2684,7 @@
   });
 
   if (drivePage) setupDriveBoard();
-  if (ensureMap()) {
+  if (!drivePage && ensureMap()) {
     new ResizeObserver(() => geoMap.invalidateSize({debounceMoveend: true})).observe($('geo-map'));
   }
   if (shared) {
@@ -2896,7 +2866,7 @@
       canControl && connectRover(),
     ]).then(([, , connected]) => {
       updateDriveSelection();
-      if (drivePage && geoRoute) $('center-trace').click();
+      if (drivePage && mapState.route.length) mapUpdate('center');
       if (connected && stationaryCompass && controlState === 'idle' && !$('load').disabled) {
         validateSelection({nearby: nearbyJoinSupported});
       }
