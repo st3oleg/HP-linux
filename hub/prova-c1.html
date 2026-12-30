@@ -43,6 +43,7 @@
       toggle.textContent = 'Ferma video';
       toggle.setAttribute('aria-pressed', 'true');
       stopVideo = watchCamera(player, endpoint, {
+        diagnostics: true,
         onStatus: message => { videoStatus.textContent = message || 'Video diretto attivo'; },
         onFrame: () => {}
       });

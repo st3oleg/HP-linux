@@ -20,10 +20,11 @@ function deleteSession(url) {
     if (url) fetch(url, {method: 'DELETE', keepalive: true, signal: AbortSignal.timeout(3000)}).catch(() => {});
 }
 
-function watchCamera(video, endpoint, {onStatus, onFrame}) {
+function watchCamera(video, endpoint, {onStatus, onFrame, diagnostics = false}) {
     let active = true;
     let session, retry;
     let delay = 2000;
+    const requestStage = `POST ${endpoint.host}${endpoint.pathname}`;
 
     function closeSession() {
         const previous = session;
@@ -49,11 +50,14 @@ function watchCamera(video, endpoint, {onStatus, onFrame}) {
         if (!active || session) return;
         onStatus('Connessione WebRTC…');
         let current;
+        let stage = 'preparazione del browser';
         try {
             const peer = new RTCPeerConnection();
             const controller = new AbortController();
             current = session = {peer, controller, lastFrame: 0};
-            current.startTimeout = setTimeout(() => reconnect(current, 'Avvio video scaduto · riprovo…'), 22000);
+            current.startTimeout = setTimeout(() => reconnect(current, diagnostics
+                ? `Avvio WebRTC scaduto · ${stage} · riprovo…`
+                : 'Avvio video scaduto · riprovo…'), 22000);
             peer.addTransceiver('video', {direction: 'recvonly'});
             const observe = (now, frame) => {
                 if (session !== current) return;
@@ -77,14 +81,19 @@ function watchCamera(video, endpoint, {onStatus, onFrame}) {
                     clearTimeout(current.startTimeout);
                     current.connectedAt = performance.now();
                 } else if (['failed', 'disconnected', 'closed'].includes(peer.connectionState)) {
-                    reconnect(current, 'Video scollegato · riprovo…');
+                    reconnect(current, diagnostics
+                        ? `Connessione media WebRTC interrotta (${peer.connectionState}) · riprovo…`
+                        : 'Video scollegato · riprovo…');
                 }
             };
             await peer.setLocalDescription(await peer.createOffer());
+            stage = 'raccolta candidati ICE';
             await waitForIce(peer, controller.signal);
+            stage = requestStage;
             const response = await fetch(endpoint, {method: 'POST', headers: {'Content-Type': 'application/sdp'},
                 body: peer.localDescription.sdp, signal: controller.signal});
             if (response.status !== 201) throw new Error('Video HTTP ' + response.status);
+            stage = 'risposta SDP del Rover';
             const location = response.headers.get('Location');
             if (location) {
                 const url = new URL(location, endpoint);
@@ -95,8 +104,16 @@ function watchCamera(video, endpoint, {onStatus, onFrame}) {
                 return;
             }
             await peer.setRemoteDescription({type: 'answer', sdp: await response.text()});
+            stage = 'connessione media ICE';
         } catch (error) {
-            reconnect(current, (error.message || 'Video indisponibile') + ' · riprovo…');
+            let detail = error.message || 'Video indisponibile';
+            if (diagnostics) {
+                if (stage === requestStage && error instanceof TypeError) {
+                    detail = 'Il browser non può leggere la risposta. Possibili cause: rete Tailscale, HTTPS o CORS.';
+                }
+                detail = `${stage} · ${detail}`;
+            }
+            reconnect(current, detail + ' · riprovo…');
         }
     }
 
@@ -112,7 +129,10 @@ function watchCamera(video, endpoint, {onStatus, onFrame}) {
     const watchdog = setInterval(() => {
         if (!session?.connectedAt || document.hidden) return;
         const updatedAt = Math.max(session.lastFrame, session.connectedAt, session.visibleAt ?? 0);
-        if (performance.now() - updatedAt > 5000) reconnect(session, 'Video fermo · riprovo…');
+        if (performance.now() - updatedAt > 5000) {
+            reconnect(session, diagnostics ? 'WebRTC collegato, nessun fotogramma da 5 s · riprovo…'
+                : 'Video fermo · riprovo…');
+        }
     }, 500);
     connect();
     return () => {
