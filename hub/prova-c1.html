@@ -2,19 +2,37 @@
 <html lang="it">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prova C1 · Video diretto</title>
+<title>Prova C1 · Video e LiDAR diretti</title>
 <style>
   :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101725; color: #e6eefb; }
-  body { max-width: 860px; margin: auto; padding: 24px; }
+  body { max-width: 1480px; margin: auto; padding: 24px; }
   a { color: #89d9ff; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; }
+  section, details { min-width: 0; }
+  h2 { font-size: 1.1rem; }
   button { font: inherit; padding: 8px 14px; cursor: pointer; }
+  summary { cursor: pointer; font-weight: 600; }
+  iframe { display: block; width: 100%; height: 640px; border: 0; border-radius: 10px; background: #09111c; }
   video { display: block; width: 100%; aspect-ratio: 4 / 3; background: #09111c; border-radius: 10px; }
 </style>
 <a href="/">Torna al dashboard</a>
-<h1>Prova C1 · Video USB 1</h1>
-<button id="video-toggle" type="button" aria-pressed="false">Avvia video</button>
-<p id="video-status" role="status">Video diretto Rover–PC pronto per la prova.</p>
-<video id="player" autoplay playsinline muted aria-label="Video WebRTC della USB 1"></video>
+<h1>Prova C1</h1>
+<main>
+  <section>
+    <h2>Video USB 1</h2>
+    <button id="video-toggle" type="button" aria-pressed="false">Avvia video</button>
+    <p id="video-status" role="status">Video diretto Rover–PC pronto per la prova.</p>
+    <video id="player" autoplay playsinline muted aria-label="Video WebRTC della USB 1"></video>
+  </section>
+  <section id="lidar-panel" hidden>
+    <h2>LiDAR</h2>
+    <details id="lidar-view">
+      <summary>Mostra LiDAR</summary>
+      <p><a id="lidar-link" target="_blank" rel="noopener">Apri il Telemetro del Rover in una scheda</a></p>
+      <iframe id="lidar-frame" title="Telemetro LiDAR del Rover"></iframe>
+    </details>
+  </section>
+</main>
 <script src="/runtime-config.js"></script>
 <script src="/autopilota-video.js"></script>
 <script>
@@ -51,7 +69,24 @@
     };
   }
 
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  const lidarView = document.getElementById('lidar-view');
+  const lidarFrame = document.getElementById('lidar-frame');
+  if (origin) {
+    const lidarUrl = new URL('/telemetro.html', origin);
+    document.getElementById('lidar-panel').hidden = false;
+    document.getElementById('lidar-link').href = lidarUrl;
+    lidarView.addEventListener('toggle', () => {
+      if (lidarView.open && !document.hidden) lidarFrame.src = lidarUrl;
+      else lidarFrame.removeAttribute('src');
+    });
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    stop();
+    lidarView.open = false;
+    lidarFrame.removeAttribute('src');
+  });
   window.addEventListener('pagehide', stop);
 </script>
 </html>
