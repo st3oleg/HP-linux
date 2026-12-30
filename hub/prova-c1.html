@@ -38,6 +38,7 @@
     videoStatus.textContent = !origin ? 'Indirizzo HTTPS del Rover non configurato' : 'Player WebRTC non disponibile';
   } else {
     const endpoint = new URL('/usb1/whep', origin);
+    endpoint.port = '8443';
     toggle.onclick = () => {
       if (stopVideo) return stop();
       toggle.textContent = 'Ferma video';
