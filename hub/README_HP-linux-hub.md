@@ -8,7 +8,7 @@ Per avvio del Rover e stato dei dispositivi apri [dashboard.html](dashboard.html
 
 ## Prova C1 sul branch debug/c1-prova-hp
 
-Il pulsante **Prova C1** del dashboard apre [la plancia di prova](prova-c1.html). [plancia.js](plancia.js) gestisce le viste C1, C2 e C3. [prova-c1.js](prova-c1.js) mantiene la supervisione e i comandi. [sensori-diretti.js](sensori-diretti.js) coordina il video WebRTC, il Telemetro e il registro JSON di 10 s anche nella [prova dei soli sensori](prova-sensori.html).
+Il pulsante **Prova C1** del dashboard apre [la plancia di prova](prova-c1.html). [plancia.js](plancia.js) gestisce le viste C1, C2 e C3. [prova-c1.js](prova-c1.js) mantiene la supervisione e i comandi. [sensori-diretti.js](sensori-diretti.js) coordina il [riquadro video WebRTC](strumenti/video/index.html), il Telemetro e il registro JSON di 10 s anche nella [prova dei soli sensori](prova-sensori.html).
 
 Per intervenire su un riquadro consulta [Strumenti della plancia](strumenti/README_strumenti.md). La guida descrive i messaggi tra pagine, il collaudo, il ripristino e le fasi successive.
 

@@ -1,14 +1,12 @@
 'use strict';
 function setupDirectSensors({restartForTest = false} = {}) {
   const videoStatus = document.getElementById('video-status');
-  const player = document.getElementById('player');
+  const videoFrame = document.getElementById('video-frame');
   const origin = window.TERMINATOR_CONFIG?.roverHttpsOrigin;
-  const endpoint = origin ? new URL('/usb1/whep', origin) : null;
-  if (endpoint) endpoint.port = '8443';
+  const videoUrl = new URL('/strumenti/video/index.html', location.origin);
   const recordButton = document.getElementById('record');
   const downloadButton = document.getElementById('download');
   const recordStatus = document.getElementById('record-status');
-  let stopVideo;
   let recording;
   let saved;
   let frames = 0;
@@ -63,8 +61,8 @@ function setupDirectSensors({restartForTest = false} = {}) {
     if (!restartForTest) record('view', view);
     lidar?.setLogging(true);
     if (restartForTest) {
-      stop();
-      updateVideo();
+      lastFrame = undefined;
+      videoChannel.send({action: 'restart'});
     } else {
       record('video', 'status', {message: videoStatus.textContent});
       videoSample();
@@ -83,44 +81,24 @@ function setupDirectSensors({restartForTest = false} = {}) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  function stop() {
-    if (!stopVideo) return;
-    stopVideo();
-    stopVideo = undefined;
-    lastFrame = undefined;
-    videoStatus.textContent = 'Video in pausa';
-  }
-
-  function updateVideo() {
-    if (document.hidden) return stop();
-    if (stopVideo) return;
-    if (!endpoint || typeof watchCamera !== 'function') {
-      videoStatus.textContent = !endpoint ? 'Indirizzo HTTPS del Rover non configurato' : 'Player WebRTC non disponibile';
-      return;
-    }
-    stopVideo = watchCamera(player, endpoint, {
-      diagnostics: true,
-      onStatus: message => {
-        videoStatus.textContent = message || 'Video diretto attivo';
-        record('video', 'status', {message: videoStatus.textContent});
-      },
-      onFrame: now => {
+  const videoChannel = connectInstrument(videoFrame, videoUrl, {
+    incoming: 'c1-video',
+    outgoing: 'c1-video-control',
+    onMessage(data) {
+      if (data.kind === 'status' && typeof data.message === 'string') {
+        videoStatus.textContent = data.message;
+        record('video', 'status', {message: data.message});
+      } else if (data.kind === 'frame') {
         frames++;
-        lastFrame = now;
+        lastFrame = performance.now();
         if (recording && frames === recording.startFrames + 1) record('video', 'first_frame');
       }
-    });
-  }
+    }
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) finish('tab_hidden');
-    updateVideo();
   });
-  window.addEventListener('pageshow', updateVideo);
-  window.addEventListener('pagehide', () => {
-    finish('page_hidden');
-    stop();
-  });
-  updateVideo();
+  window.addEventListener('pagehide', () => finish('page_hidden'));
   return {setView};
 }

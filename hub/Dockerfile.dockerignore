@@ -28,6 +28,9 @@
 !hub/sensori-diretti.js
 !hub/strumenti/
 !hub/strumenti/canale.js
+!hub/strumenti/video/
+!hub/strumenti/video/index.html
+!hub/strumenti/video/video.js
 !hub/strumenti/lidar/
 !hub/strumenti/lidar/telemetro.js
 !hub/replay-lap-area.js

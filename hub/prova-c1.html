@@ -143,7 +143,7 @@
       .drive-motors .manual-directions button{padding:2px;min-height:26px}
     }
   </style>
-  <link rel="stylesheet" href="plancia.css">
+  <link rel="stylesheet" href="plancia.css?v=3">
   <script src="runtime-config.js"></script>
 </head>
 <body>
@@ -405,7 +405,7 @@
     </aside>
     <div class="instruments">
       <section class="view"><button>USB 1 ↗</button>
-        <video id="player" autoplay playsinline muted aria-label="Video WebRTC USB 1"></video>
+        <iframe id="video-frame" title="Video WebRTC USB 1" allow="autoplay" inert tabindex="-1"></iframe>
         <footer id="video-status" role="status">Connessione al Rover…</footer>
       </section>
       <section class="view"><button>Mappa RTK ↗</button>
@@ -430,10 +430,10 @@
       <section class="panel" id="parameters-card"><h2>Parametri di guida</h2></section>
     </div><div id="right"></div></div>
   </template>
-  <script src="/autopilota-video.js"></script>
+
   <script src="/strumenti/canale.js"></script>
   <script src="/strumenti/lidar/telemetro.js"></script>
-  <script src="/sensori-diretti.js?v=2"></script>
+  <script src="/sensori-diretti.js?v=3"></script>
   <script src="plancia.js?v=2"></script>
   <script src="prova-c1.js?v=63"></script>
 </body>

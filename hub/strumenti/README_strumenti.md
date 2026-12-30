@@ -1,6 +1,6 @@
 # Strumenti di Prova C1
 
-## Stato dopo le fasi 1 e 2
+## Stato dopo la fase 3
 
 Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla riorganizzazione. Il branch di lavoro è `debug/c1-prova-hp`.
 
@@ -9,15 +9,18 @@ Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla
 | Invio e ricezione tra plancia e iframe | [canale.js](canale.js) |
 | Collegamento al Telemetro, ridimensionamento e diagnostica LiDAR | [lidar/telemetro.js](lidar/telemetro.js) |
 | Layout, selezione e ingrandimento delle viste | [plancia.js](../plancia.js) e [plancia.css](../plancia.css) |
-| Video USB 1 e registro condiviso | [sensori-diretti.js](../sensori-diretti.js) e [autopilota-video.js](../autopilota-video.js) |
+| Video USB 1 | [Pagina indipendente](video/index.html) e [gestione WebRTC](video/video.js) |
+| Registro e player condiviso | [sensori-diretti.js](../sensori-diretti.js) e [autopilota-video.js](../autopilota-video.js) |
 | Mappa, supervisione, tastiera e blocco delle interazioni | [prova-c1.js](../prova-c1.js) |
 | Vista di guida | [guidance-view.js](../guidance-view.js) |
 
-Il Telemetro è il primo iframe attivo. Il Rover serve la sua pagina. Video, mappa e vista di guida sono ancora nella plancia. Per ogni nuova estrazione creare una sottocartella dello strumento, aggiungere rotte esplicite in [app.py](../app.py) e includere i file in [Dockerfile](../Dockerfile) e [Dockerfile.dockerignore](../Dockerfile.dockerignore).
+Video e Telemetro sono iframe indipendenti. Il Rover serve il Telemetro. L’HP serve la pagina video, che riceve la USB 1 direttamente dal Rover sulla porta 8443 al percorso /usb1/whep. Mappa e vista di guida sono ancora nella plancia. Per ogni nuova estrazione creare una sottocartella dello strumento, aggiungere rotte esplicite in [app.py](../app.py) e includere i file in [Dockerfile](../Dockerfile) e [Dockerfile.dockerignore](../Dockerfile.dockerignore).
 
 ## Comunicazione
 
 La plancia chiama `connectInstrument` una volta per iframe con l'URL configurato e i tipi di messaggio previsti. Il canale controlla origine esatta, finestra mittente e tipo. In uscita usa l'origine esplicita. Ogni strumento seleziona i propri campi e gestisce il caricamento del riquadro. Cambiare vista ridimensiona il riquadro esistente.
+
+La pagina /strumenti/video/index.html funziona anche da sola. Il player si avvia quando la pagina è visibile e chiude la sessione quando viene nascosta. Comunica alla plancia gli eventi `c1-video` di tipo `status` e `frame` senza trasferire immagini. Il registro conta le notifiche nel browser. La pagina dei soli sensori richiede un riavvio del video tramite `c1-video-control` all’inizio della misura. Nella plancia la registrazione osserva la sessione già attiva. Il riquadro video lascia alla plancia la gestione dei clic e della tastiera.
 
 Il Telemetro riceve `c1-lidar-log-control` con `active` booleano e risponde con `c1-lidar-log` di tipo `ready`, `sample` o `error`. Il registro conserva tempi, conteggi, stato e codici HTTP. Se il riquadro viene ricaricato durante la registrazione, la plancia rinnova la richiesta. Il collegamento diagnostico richiede il Telemetro del Rover con supporto a `c1-log=1`.
 
@@ -40,7 +43,6 @@ Per rientrare sul ramo di prova usare `git switch debug/c1-prova-hp` e ricostrui
 
 ## Fasi successive
 
-3. Video WebRTC in una pagina dedicata.
 4. Consolidamento del Telemetro e verifica delle interazioni.
 5. Mappa RTK con posizione, traccia e geofence.
 6. Vista di guida.

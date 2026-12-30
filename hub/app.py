@@ -128,6 +128,8 @@ def create_app():
     @app.get("/prova-c1.js")
     @app.get("/plancia.js")
     @app.get("/plancia.css")
+    @app.get("/strumenti/video/index.html")
+    @app.get("/strumenti/video/video.js")
     @app.get("/strumenti/canale.js")
     @app.get("/strumenti/lidar/telemetro.js")
     @app.get("/sensori-diretti.js")
