@@ -11,6 +11,7 @@ COPY hub/prova-video-ws.html hub/prova-video-ws.js .
 COPY hub/prova-video-webrtc.html hub/prova-video-webrtc.js hub/video-trial.js .
 COPY hub/prova-c1.html hub/prova-c1.js hub/plancia.js hub/plancia.css hub/prova-sensori.html hub/sensori-diretti.js .
 COPY hub/guidance-view.js hub/guidance-chassis.json .
+COPY hub/strumenti/parametri/index.html hub/strumenti/parametri/ponte.js hub/strumenti/parametri/profilo.css ./strumenti/parametri/
 COPY hub/strumenti/registrazione/index.html hub/strumenti/registrazione/ponte.js hub/strumenti/registrazione/pannello.css ./strumenti/registrazione/
 COPY hub/strumenti/telemetria/errori.html hub/strumenti/telemetria/lettura.css hub/strumenti/telemetria/lettura.js hub/strumenti/telemetria/motori.html hub/strumenti/telemetria/parametri.html hub/strumenti/telemetria/telemetria.html ./strumenti/telemetria/
 COPY hub/strumenti/vista-guida/index.html hub/strumenti/vista-guida/vista.js ./strumenti/vista-guida/

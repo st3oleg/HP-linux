@@ -1,7 +1,7 @@
 /* Historical traces, replay preview and supervised HP control. */
 (() => {
   'use strict';
-  const $ = id => document.getElementById(id);
+  const $ = id => document.getElementById(id) ?? window.profileField?.(id);
   const R = 6371000;
   const config = window.TERMINATOR_CONFIG || {};
   const shared = config.sharedMap === true;
@@ -2593,6 +2593,7 @@
     }
     $('capture-frame').inert = locked;
     window.setCaptureLock?.(locked);
+    window.setProfileLock?.(locked);
     $('lidar-reload').disabled = locked;
     $('lidar-readonly').hidden = !locked;
   }
@@ -2673,6 +2674,9 @@
 
     window.setupCockpit();
     window.setupCapturePanel?.();
+    window.setupProfilePanel?.(() => {
+      if (canControl) { stopManual(); stopReplay(); }
+    });
     setupMapPanel();
     guidanceView = setupGuidancePanel();
     updateInstrumentInteraction();

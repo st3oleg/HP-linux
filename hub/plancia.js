@@ -1,6 +1,6 @@
 'use strict';
 window.setupCockpit = function () {
-  const $ = id => document.getElementById(id);
+  const $ = id => document.getElementById(id) ?? window.profileField?.(id);
   const board = $('drive-board');
   document.body.classList.add('cockpit');
   board.prepend($('plancia').content.cloneNode(true));

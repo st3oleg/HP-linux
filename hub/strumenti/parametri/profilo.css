@@ -1,0 +1,18 @@
+body{margin:0;color:#e4edf6;font:16px/1.4 system-ui;overflow-wrap:anywhere}
+main{display:flow-root}
+details{overflow:auto}
+.muted{color:#a6bac7}
+button,select,input{box-sizing:border-box;max-width:100%;margin:5px 0;padding:8px;border:1px solid #30435c;border-radius:8px;color:inherit;background:#142437;font:inherit}
+button{background:#34465e;cursor:pointer}
+#replay-parameters-apply{background:#86e1ae;color:#051214;font-weight:700}
+:disabled{opacity:.55;cursor:default}
+label[for^="replay-preset"]{display:block}
+#replay-parameters{margin:12px 0}
+#replay-parameters summary{cursor:pointer}
+.replay-parameters-table{width:100%;border-collapse:collapse;font-size:.86rem}
+.replay-parameters-table th,.replay-parameters-table td{padding:5px;text-align:left;border-bottom:1px solid #30435c}
+.replay-parameters-table input{box-sizing:border-box;width:100%;min-width:4rem;margin:0}
+.straight-control input{height:36px;accent-color:#86e1ae;cursor:pointer}
+.straight-control input:disabled{cursor:default}
+.straight-control small{display:block;color:#b9c9de;line-height:1.45;margin-bottom:6px}
+#straight-target{color:#86e1ae;font-weight:700;font-variant-numeric:tabular-nums}

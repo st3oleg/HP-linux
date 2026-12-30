@@ -1,6 +1,6 @@
 # Strumenti di Prova C1
 
-## Stato dopo la fase 8
+## Stato dopo la fase 9
 
 Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla riorganizzazione. Il branch di lavoro è `debug/c1-prova-hp`.
 
@@ -55,7 +55,13 @@ A guida inattiva il [riquadro](registrazione/index.html) usa [stili propri](regi
 
 Durante la guida o quando la plancia blocca gli strumenti, il pannello originale sostituisce l’iframe. Così la tastiera resta nella plancia e si può terminare la registrazione. Il pannello originale resta disponibile anche se il modulo non si carica. Il registro sensori da 10 secondi è separato.
 
-### Checklist unica delle fasi 4–8
+## Fase 9 · Parametri di guida modificabili
+
+Il [riquadro](parametri/index.html) ha [stili propri](parametri/profilo.css). Il [ponte](parametri/ponte.js) sposta lo stesso modulo replay-parameters della plancia nel documento della stessa origine. In questo modo rimangono unici i campi, la bozza, i gestori degli eventi e la validazione. Quando la plancia blocca gli strumenti (anche nello stato ready) o la pagina del riquadro manca, il modulo resta nella plancia. Esc dal riquadro richiama gli arresti della plancia.
+
+Per cambiare i campi intervenire su setupParameters in prova-c1.js e sulla struttura di base in prova-c1.html. Il cursore rapido di plancia.js usa lo stesso valore del profilo. Restano centrali limiti, abilitazioni, comunicazione con HP e Rover e Applica e valida. Il target rettilinei resta escluso dai set salvati.
+
+### Checklist unica delle fasi 4–9
 
 A Rover fermo, con trazione disabilitata e senza avviare la riproduzione, aprire **Prova C1** nella scheda della selezione di Gestione.
 
@@ -74,6 +80,10 @@ La geometria di guida in movimento richiede una successiva prova autorizzata.
 - [ ] Se disponibili, selezionare due tracce, verificare CSV, traccia e registro errori. Cambiare vista e controllare che la selezione persista.
 - [ ] Nel collaudo delle protezioni della fase 12 verificare il passaggio ai controlli originali e il ritorno senza doppie azioni, inclusi stato registrazione, Esc e Spazio.
 
+- [ ] A Rover fermo, trazione disabilitata e senza avviare la guida, controllare valori attivi e proposti, limiti del profilo e corrispondenza dei due cursori PWM in entrambe le direzioni.
+- [ ] Verificare che un PWM fuori dai limiti venga respinto. Ripristinare la bozza iniziale. Verificare salvataggio con nome nuovo e richiamo del set di prova su HP senza sovrascrivere set esistenti.
+- [ ] Con valori approvati verificare Applica e valida, conferma del Rover, passaggio al pannello centrale e ritorno. Controllare che la bozza non si perda al cambio vista e che i campi siano disabilitati senza collegamento.
+
 ## Collaudo e ripristino sull’HP
 
 Con trazione disabilitata aprire **Prova C1**, verificare video e LiDAR, poi premere **Registra 10 secondi**. Passare da C1 a C2 e C3 e tornare a C1. Scaricare il JSON e verificare gli eventi delle viste, i fotogrammi e i campioni LiDAR. Ripetere dalla pagina dei soli sensori se manca un flusso.
@@ -91,7 +101,6 @@ Per rientrare sul ramo di prova usare `git switch debug/c1-prova-hp` e ricostrui
 
 ## Fasi successive
 
-9. Parametri di guida.
 10. Interfaccia dei comandi manuali con validazione centrale.
 11. Percezione e sincronizzazione degli avvisi.
 12. Verifica delle disconnessioni, della tastiera e delle protezioni.
