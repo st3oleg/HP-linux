@@ -8,10 +8,9 @@
   body { max-width: 1480px; margin: auto; padding: 24px; }
   a { color: #89d9ff; }
   main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; }
-  section, details { min-width: 0; }
+  section { min-width: 0; }
   h2 { font-size: 1.1rem; }
   button { font: inherit; padding: 8px 14px; cursor: pointer; }
-  summary { cursor: pointer; font-weight: 600; }
   iframe { display: block; width: 100%; height: 640px; border: 0; border-radius: 10px; background: #09111c; }
   video { display: block; width: 100%; aspect-ratio: 4 / 3; background: #09111c; border-radius: 10px; }
 </style>
@@ -26,11 +25,8 @@
   </section>
   <section id="lidar-panel" hidden>
     <h2>LiDAR</h2>
-    <details id="lidar-view">
-      <summary>Mostra LiDAR</summary>
-      <p><a id="lidar-link" target="_blank" rel="noopener">Apri il Telemetro del Rover in una scheda</a></p>
-      <iframe id="lidar-frame" title="Telemetro LiDAR del Rover"></iframe>
-    </details>
+    <p><a id="lidar-link" target="_blank" rel="noopener">Apri il Telemetro del Rover in una scheda</a></p>
+    <iframe id="lidar-frame" title="Telemetro LiDAR del Rover"></iframe>
   </section>
 </main>
 <script src="/runtime-config.js"></script>
@@ -69,24 +65,14 @@
     };
   }
 
-  const lidarView = document.getElementById('lidar-view');
-  const lidarFrame = document.getElementById('lidar-frame');
   if (origin) {
     const lidarUrl = new URL('/telemetro.html', origin);
-    document.getElementById('lidar-panel').hidden = false;
     document.getElementById('lidar-link').href = lidarUrl;
-    lidarView.addEventListener('toggle', () => {
-      if (lidarView.open && !document.hidden) lidarFrame.src = lidarUrl;
-      else lidarFrame.removeAttribute('src');
-    });
+    document.getElementById('lidar-frame').src = lidarUrl;
+    document.getElementById('lidar-panel').hidden = false;
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return;
-    stop();
-    lidarView.open = false;
-    lidarFrame.removeAttribute('src');
-  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
   window.addEventListener('pagehide', stop);
 </script>
 </html>
