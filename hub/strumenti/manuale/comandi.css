@@ -13,3 +13,6 @@ button:enabled:active{background:#11665a}
 @media(max-width:350px){button{font-size:.8rem}}
 [data-drive=reverse]{grid-area:3/2}
 [data-drive=right]{grid-area:2/3}
+
+[data-drive=softLeft]{grid-area:3/1}
+[data-drive=softRight]{grid-area:3/3}

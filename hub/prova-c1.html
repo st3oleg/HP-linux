@@ -133,7 +133,7 @@
       .drive-motors .manual-directions button{padding:2px;min-height:26px}
     }
   </style>
-  <link rel="stylesheet" href="plancia.css?v=7">
+  <link rel="stylesheet" href="plancia.css?v=12">
   <script src="runtime-config.js"></script>
 </head>
 <body>
@@ -342,6 +342,8 @@
             <button class="manual-left" type="button" data-drive="left" disabled>Sinistra</button>
             <button type="button" data-drive="reverse" disabled>Indietro</button>
             <button type="button" data-drive="right" disabled>Destra</button>
+            <button type="button" data-drive="softLeft" disabled>Curva SX</button>
+            <button type="button" data-drive="softRight" disabled>Curva DX</button>
           </div>
         </div>
       </div>
@@ -387,11 +389,6 @@
         <div id="parameter-summary">Laterale <b data-copy="cross"></b> · Confine <b data-copy="clearance"></b></div>
         <div id="error-summary" class="error"><strong data-copy="reason-message"></strong><span data-copy="reason-clock"></span></div>
       </div>
-      <div><small>Diagnostica sensori</small>
-        <button id="record" type="button">Registra 10 secondi</button>
-        <button id="download" type="button" disabled>Scarica registro JSON</button>
-        <div id="record-status" role="status"></div>
-      </div>
       <div><label for="quick-pwm">Rettilinei <b id="quick-target"></b></label>
         <input id="quick-pwm" type="range" min="40" max="70" disabled>
         <button id="quick-apply" disabled>Applica e valida</button>
@@ -424,6 +421,13 @@
       <iframe id="perception-frame" title="Persone e punti LiDAR" inert hidden style="width:100%;border:0"></iframe>
       <p id="perception-info" role="status">Attesa del modulo…</p>
     </details>
+    <details class="panel"><summary>Diagnostica sensori</summary>
+      <div>
+        <button id="record" type="button">Registra 10 secondi</button>
+        <button id="download" type="button" disabled>Scarica registro JSON</button>
+        <div id="record-status" role="status"></div>
+      </div>
+    </details>
     <nav class="sections">
       <a href="#drive-motors">Guida manuale</a><a href="#parameters-card">Parametri</a>
       <a href="#replay-drive">Registrazione</a><a href="#capture-frame" id="diagnostics-link">Errori</a>
@@ -441,6 +445,6 @@
   <script src="/strumenti/parametri/ponte.js"></script>
   <script src="plancia.js?v=9"></script>
   <script src="/strumenti/manuale/ponte.js"></script>
-  <script src="prova-c1.js?v=71"></script>
+  <script src="prova-c1.js?v=72"></script>
 </body>
 </html>

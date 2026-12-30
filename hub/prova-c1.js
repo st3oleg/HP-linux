@@ -844,10 +844,11 @@
       || (!stationaryCompass && !calibratedOnRover) || controlState !== 'idle';
     const stepsConnected = stepSocket?.readyState === WebSocket.OPEN;
     $('manual-connect').disabled = !canControl || manualConnecting || (connected && stepsConnected) || controlState !== 'idle';
+    if (!canTurn()) clearTurns();
     const manualReady = canControl && connected && manualSupported && (controlState === 'measuring'
       || (controlState === 'idle' && stepsConnected));
     for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
-      button.disabled = !manualReady || (manualBusy && button.dataset.drive !== manualRequested)
+      button.disabled = !manualReady || (button.dataset.drive.startsWith('soft') && !canTurn()) || (manualBusy && button.dataset.drive !== manualRequested)
         || (controlState === 'measuring' && button.dataset.drive !== 'forward');
     }
     if (drivePage) {
@@ -1082,7 +1083,41 @@
     return true;
   }
 
+  // Q/E retain the Rover step protocol. A/D steer only while held.
+  const turns = new Map();
+  let turn = 0, turnTimer;
+  function canTurn() {
+    return controlState === 'idle' && stepBusy && stepConfirmed && !runRequested && !manualBusy
+      && stepSocket?.readyState === WebSocket.OPEN && controlSocket?.readyState === WebSocket.OPEN;
+  }
+  function updateTurn() {
+    const values = new Set(turns.values());
+    const direction = Number(values.has(1)) - Number(values.has(-1));
+    if (direction === turn) return;
+    clearInterval(turnTimer);
+    turn = direction;
+    if (stepSocket?.readyState === WebSocket.OPEN)
+      stepSocket.send(JSON.stringify({type:'motor_turn',direction}));
+    if (turn) turnTimer = setInterval(() => {
+      if (!canTurn() || document.hidden || !document.hasFocus()) return clearTurns();
+      stepSocket.send(JSON.stringify({type:'motor_turn_keepalive',direction:turn}));
+    },100);
+  }
+  function clearTurns() {
+    turns.clear();
+    updateTurn();
+  }
+  function holdTurn(source, direction) {
+    if (!canTurn() || document.hidden || !document.hasFocus()) return;
+    turns.set(source, direction === 'softLeft' ? -1 : 1);
+    updateTurn();
+  }
+  function releaseTurn(source) {
+    if (turns.delete(source)) updateTurn();
+  }
+
   function stopManual() {
+    clearTurns();
     if (stepBusy && stepSocket?.readyState === WebSocket.OPEN) {
       stepConfirmed = false;
       stepSocket.send(JSON.stringify({type: 'stop', command_id: ++stepId}));
@@ -2506,6 +2541,14 @@
           show('message', 'Valida dopo la spunta verde accanto a Misura orientamento GNSS.');
           return;
         }
+        // A fresh validation uses the displayed baseline, never an unapplied draft.
+        const straight = parameterCapability?.fields.straight_pwm_pct;
+        if (!parameters && straight) {
+          const fields = parameterCapability.fields;
+          const low = Math.max(straight.min, fields.pwm_min_pct?.default ?? straight.min);
+          const high = Math.min(straight.max, fields.pwm_max_pct?.default ?? straight.max);
+          parameters = {straight_pwm_pct: Math.max(low, Math.min(60, high))};
+        }
         if (!sendControl(nearby ? 'join_nearby' : 'prepare', {
           hub_selection: selection.hub_selection, stationary_compass: stationaryCompass,
           record_trace: traceRecordingSupported,
@@ -2683,7 +2726,7 @@
     setupMapPanel();
     guidanceView = setupGuidancePanel();
     updateInstrumentInteraction();
-    const keys = {forward: 'W', left: 'A', reverse: 'S', right: 'D'};
+    const keys = {forward:'W', left:'Q', reverse:'S', right:'E', softLeft:'A', softRight:'D'};
     for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
       button.setAttribute('aria-label', button.textContent);
       button.textContent += ' · ' + keys[button.dataset.drive];
@@ -2787,7 +2830,7 @@
       $('manual-connect').onclick = connectRover;
       const directionButtons = Object.fromEntries([...$('manual-directions').querySelectorAll('[data-drive]')]
         .map(button => [button.dataset.drive, button]));
-      const manualDirections = {w: 'forward', a: 'left', s: 'reverse', d: 'right'};
+      const manualDirections = {w:'forward', q:'left', s:'reverse', e:'right', a:'softLeft', d:'softRight'};
       const editing = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
       function pressManual(direction) {
         if (controlState === 'measuring') return startManual(direction);
@@ -2795,6 +2838,25 @@
         return false;
       }
       for (const button of Object.values(directionButtons)) {
+        const direction = button.dataset.drive;
+        if (direction.startsWith('soft')) {
+          button.onpointerdown = event => {
+            if (!event.isPrimary || event.button !== 0 || button.disabled) return;
+            event.preventDefault();
+            button.setPointerCapture(event.pointerId);
+            holdTurn(event.pointerId,direction);
+          };
+          button.onpointerup = button.onpointercancel = button.onlostpointercapture =
+            event => releaseTurn(event.pointerId);
+          button.onkeydown = event => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            if (!event.repeat && !button.disabled) holdTurn(button,direction);
+          };
+          button.onkeyup = event => { if (event.key === 'Enter') releaseTurn(button); };
+          button.onblur = () => releaseTurn(button);
+          continue;
+        }
         button.onpointerdown = event => {
           if (!event.isPrimary || event.button !== 0 || button.disabled) return;
           event.preventDefault();
@@ -2848,7 +2910,9 @@
           const direction = manualDirections[key];
           if (!directionButtons[direction].disabled) {
             event.preventDefault();
-            if (!event.repeat && pressManual(direction)) manualKey = event.code;
+            if (event.repeat) return;
+            if (direction.startsWith('soft')) holdTurn(event.code || key,direction);
+            else if (pressManual(direction)) manualKey = event.code;
           }
           return;
         }
@@ -2863,6 +2927,7 @@
         stopReplay('Pausa richiesta al Rover…');
       }
       function driveKeyUp(event) {
+        releaseTurn(event.code || event.key.toLowerCase());
         if (event.code === manualKey) stopManual();
       }
       window.addEventListener('keydown', driveKeyDown);
@@ -2877,6 +2942,7 @@
       });
       window.addEventListener('blur', stopManual);
       window.addEventListener('pagehide', () => {
+        clearTurns();
         cancelReconnect();
         runRequested = false;
         stepSocket?.close();

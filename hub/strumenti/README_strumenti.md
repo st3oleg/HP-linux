@@ -65,7 +65,7 @@ Per cambiare i campi intervenire su setupParameters in prova-c1.js e sulla strut
 
 Il [riquadro manuale](manuale/index.html) ha [stili propri](manuale/comandi.css). Il [ponte](manuale/ponte.js) sposta nella pagina della stessa origine i pulsanti originali e lo stato. Se al caricamento il Rover è impegnato, il riquadro ha già il focus o il modulo manca, restano nella plancia. Lo STOP principale resta sempre nella plancia.
 
-In prova-c1.js restano abilitazioni, gestione tastiera, cattura del puntatore e invio ai socket. Il ponte collega gli stessi gestori tastiera alla finestra figlia e richiama stopManual alla perdita del focus o alla chiusura del riquadro. Non esiste un canale postMessage di guida. In idle una pressione invia un gradino, il rilascio non lo azzera. Durante la misura della bussola il comando continuo termina al rilascio.
+In prova-c1.js restano abilitazioni, gestione tastiera, cattura del puntatore e invio ai socket. Il ponte collega gli stessi gestori tastiera alla finestra figlia e richiama stopManual alla perdita del focus o alla chiusura del riquadro. Non esiste un canale postMessage di guida. In idle W/S e Q/E inviano gradini. A/D richiedono un gradino confermato e mantengono la curva dolce fino al rilascio. Per i gradini una pressione invia un comando, il rilascio non lo azzera. Durante la misura della bussola il comando continuo termina al rilascio.
 
 ## Fase 11 · Percezione informativa
 
@@ -76,6 +76,11 @@ La foto 640 × 480, le tracce di persone, i punti e gli avvisi appartengono alla
 La scadenza a 1500 ms include prudenzialmente età dichiarata, intero tempo della richiesta e decodifica. Una foto ripetuta non prolunga la validità. Con la latenza HP già osservata di circa 2,5 s i dati potrebbero scadere prima della visualizzazione. HTTP 503 può dipendere da servizio assente, dati scaduti o errore del ponte. La modalità diretta per la percezione richiederebbe un canale autorizzato sul Rover.
 
 ### Checklist unica delle fasi 4–11
+
+Operatore, fase 12. Confermati selezione, video, LiDAR, mappa e Vista di guida. Telemetria presente, contrasto da ricontrollare. Rimangono da provare registrazione, parametri, nuovi comandi e percezione. Nel Telemetro risulta un timeout storico.
+
+- [ ] Controllare sfondo scuro, registro sensori sotto Percezione e base rettilinei 60% (50–70% se ammesso dal profilo). La prima validazione invia il target entro i limiti Rover. I valori già confermati hanno precedenza.
+- [ ] Su banco a trazione disabilitata verificare Q/E a gradini, A/D durante un comando manuale confermato, ritorno dalla curva al rilascio e STOP per azzerare la trazione.
 
 - [ ] A Rover fermo e trazione disabilitata scegliere traccia e geofence in Gestione. Verificare che i due pulsanti si abilitino insieme. Con **Valida e vai a Prova C1** controllare nome missione, traccia e geofence nella stessa scheda. La connessione può partire automaticamente. Non premere Avvia. La Vista di guida richiede i dati di guida del Rover.
 
