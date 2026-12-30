@@ -28,6 +28,9 @@
 !hub/sensori-diretti.js
 !hub/strumenti/
 !hub/strumenti/canale.js
+!hub/strumenti/vista-guida/
+!hub/strumenti/vista-guida/index.html
+!hub/strumenti/vista-guida/vista.js
 !hub/strumenti/mappa/
 !hub/strumenti/mappa/index.html
 !hub/strumenti/mappa/mappa.js

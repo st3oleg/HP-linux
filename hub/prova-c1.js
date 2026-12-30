@@ -55,6 +55,39 @@
     mapChannel?.send({kind, value});
   }
 
+  function setupGuidancePanel() {
+    $('guidance-panel').hidden = false;
+    let frame = null;
+    let reason = '';
+    let zoom = 1;
+    const channel = connectInstrument($('guidance-frame'),
+      new URL('/strumenti/vista-guida/index.html', location.origin), {
+        incoming: 'c1-guidance-ready',
+        outgoing: 'c1-guidance',
+        onMessage() { channel.send({frame, reason, zoom}); }
+      });
+    return {
+      update(next, detail = '') {
+        if (next) frame = next;
+        reason = detail;
+        channel.send({frame, reason});
+      },
+      reset() {
+        frame = null;
+        reason = '';
+        channel.send({frame, reason});
+      },
+      center() {
+        zoom = 1;
+        channel.send({zoom});
+      },
+      zoomBy(factor) {
+        zoom = Math.max(0.5, Math.min(3, zoom * factor));
+        channel.send({zoom});
+      }
+    };
+  }
+
   function setupMapPanel() {
     const frame = $('rtk-frame');
     mapChannel = connectInstrument(frame, new URL('/strumenti/mappa/index.html', location.origin), {
@@ -2638,6 +2671,7 @@
 
     window.setupCockpit();
     setupMapPanel();
+    guidanceView = setupGuidancePanel();
     updateInstrumentInteraction();
     const keys = {forward: 'W', left: 'A', reverse: 'S', right: 'D'};
     for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
@@ -2740,10 +2774,6 @@
       };
     }
     if (canControl) {
-      if (window.ReplayGuidanceView) {
-        $('guidance-panel').hidden = false;
-        guidanceView = new window.ReplayGuidanceView($('guidance-canvas'), $('guidance-status'), $('guidance-metrics'));
-      }
       $('manual-connect').onclick = connectRover;
       const directionButtons = Object.fromEntries([...$('manual-directions').querySelectorAll('[data-drive]')]
         .map(button => [button.dataset.drive, button]));

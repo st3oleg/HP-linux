@@ -1,6 +1,6 @@
 # Strumenti di Prova C1
 
-## Stato dopo la fase 5
+## Stato dopo la fase 6
 
 Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla riorganizzazione. Il branch di lavoro è `debug/c1-prova-hp`.
 
@@ -13,9 +13,9 @@ Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla
 | Registro e player condiviso | [sensori-diretti.js](../sensori-diretti.js) e [autopilota-video.js](../autopilota-video.js) |
 | Mappa RTK | [Interfaccia](mappa/index.html) e [livelli Leaflet](mappa/mappa.js) |
 | Supervisione, tastiera e blocco delle interazioni | [prova-c1.js](../prova-c1.js) |
-| Vista di guida | [guidance-view.js](../guidance-view.js) |
+| Vista di guida | [Pagina](vista-guida/index.html), [messaggi](vista-guida/vista.js) e [renderer condiviso](../guidance-view.js) |
 
-Video, Telemetro e mappa RTK sono iframe indipendenti. Il Rover serve il Telemetro. L’HP serve la pagina video, che riceve la USB 1 direttamente dal Rover sulla porta 8443 al percorso /usb1/whep. La vista di guida è ancora nella plancia. Per ogni nuova estrazione creare una sottocartella dello strumento, aggiungere rotte esplicite in [app.py](../app.py) e includere i file in [Dockerfile](../Dockerfile) e [Dockerfile.dockerignore](../Dockerfile.dockerignore).
+Video, Telemetro, mappa RTK e Vista di guida sono iframe indipendenti. Il Rover serve il Telemetro. L’HP serve la pagina video, che riceve la USB 1 direttamente dal Rover sulla porta 8443 al percorso /usb1/whep. Per ogni nuova estrazione creare una sottocartella dello strumento, aggiungere rotte esplicite in [app.py](../app.py) e includere i file in [Dockerfile](../Dockerfile) e [Dockerfile.dockerignore](../Dockerfile.dockerignore).
 
 ## Comunicazione
 
@@ -39,6 +39,21 @@ Il riquadro /strumenti/mappa/index.html carica Leaflet e le immagini satellitari
 
 Per vedere traccia e geofence confermare la selezione in Gestione e tornare a Prova C1 nella stessa scheda. Senza traccia, la mappa segue il Rover fino al trascinamento manuale. **Centra** ripristina il seguito o inquadra la traccia con il Rover. **C2** ingrandisce la mappa. Durante la guida il riquadro resta in sola visualizzazione per mantenere la tastiera nella plancia. Con dati GPS scaduti il marcatore scompare.
 
+## Fase 6 · Vista di guida
+
+La pagina `/strumenti/vista-guida/index.html` riusa il modello del Rover e il renderer di Riproduzione. Quando il riquadro invia `c1-guidance-ready`, la plancia ripristina fotogramma, eventuale motivo di arresto e zoom con `c1-guidance`. La plancia riceve la geometria dal Rover e gestisce i pulsanti, la rotellina, il focus e la supervisione. Il riquadro disegna i dati ricevuti e indica quando mostra l’ultimo fotogramma per perdita di collegamento.
+
+### Checklist unica delle fasi 4–6
+
+A Rover fermo, con trazione disabilitata e senza avviare la riproduzione, aprire **Prova C1** nella scheda della selezione di Gestione.
+
+- [ ] **LiDAR**. Verificare che i punti si aggiornino. Ingrandire il riquadro, cambiare e ripristinare una spunta. Premere **Ricollega LiDAR** e controllare che il video continui.
+- [ ] **Mappa RTK**. In C2 verificare traccia, geofence e pulsante **Centra**. Con fix valido confrontare posizione e orientamento con il Rover. Senza fix verificare il messaggio di indisponibilità.
+- [ ] **Vista di guida**. Ingrandire il riquadro, controllare il modello e lo stato **In attesa della riproduzione**. Provare +, −, rotellina e **Centra**.
+- [ ] **Continuità**. Premere **Registra 10 secondi**, passare da C1 a C2 e C3, poi tornare a C1. Verificare la continuità dei riquadri e scaricare il JSON. Il registro contiene video, LiDAR e cambi vista. Annotare separatamente eventuali anomalie di mappa e guida.
+
+La geometria di guida in movimento richiede una successiva prova autorizzata.
+
 ## Collaudo e ripristino sull’HP
 
 Con trazione disabilitata aprire **Prova C1**, verificare video e LiDAR, poi premere **Registra 10 secondi**. Passare da C1 a C2 e C3 e tornare a C1. Scaricare il JSON e verificare gli eventi delle viste, i fotogrammi e i campioni LiDAR. Ripetere dalla pagina dei soli sensori se manca un flusso.
@@ -56,7 +71,6 @@ Per rientrare sul ramo di prova usare `git switch debug/c1-prova-hp` e ricostrui
 
 ## Fasi successive
 
-6. Vista di guida.
 7. Telemetria dei motori, parametri ed errori.
 8. Registrazione e controlli.
 9. Parametri di guida.

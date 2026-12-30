@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="/">
+<title>Vista di guida · Terminator</title>
+<style>
+  body { margin:0; height:100vh; display:grid; grid-template-rows:minmax(0,1fr) auto;
+    background:#081719; color:#a4bfbe; font:13px system-ui; }
+  canvas { display:block; min-height:0; width:100%; height:100% }
+  footer { padding:4px 9px 8px; overflow-wrap:anywhere }
+</style>
+<canvas id="guidance-canvas" aria-label="Rover e direzione richiesta"></canvas>
+<footer>
+  <div id="guidance-status" role="status">Caricamento Vista di guida…</div>
+  <div id="guidance-metrics"></div>
+</footer>
+<script src="/guidance-view.js?v=3"></script>
+<script src="/strumenti/vista-guida/vista.js"></script>
+</html>
