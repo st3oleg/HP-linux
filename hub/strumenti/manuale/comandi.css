@@ -1,0 +1,15 @@
+body{margin:0;color:#e4edf6;font:16px/1.4 system-ui;overflow-wrap:anywhere}
+main{padding:4px}
+.drive-manual{display:grid;gap:12px;justify-items:center}
+#manual-status{margin:0}
+.manual-directions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:min(100%,390px)}
+.manual-forward{grid-column:2}
+.manual-left{grid-column:1}
+button{touch-action:none;user-select:none;min-height:48px;padding:8px 0;font:inherit;font-weight:600;overflow-wrap:anywhere;border-radius:10px;border:1px solid #4382c9;background:#2355aa;color:white;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible{outline:2px solid #86e1ae}
+button:enabled:active{background:#11665a}
+#pad-stop{grid-area:2/2;font-weight:800;background:#ba2536;border-color:#ef5868}
+@media(max-width:350px){button{font-size:.8rem}}
+[data-drive=reverse]{grid-area:3/2}
+[data-drive=right]{grid-area:2/3}

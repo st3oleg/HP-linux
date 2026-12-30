@@ -28,6 +28,10 @@
 !hub/sensori-diretti.js
 !hub/strumenti/
 !hub/strumenti/canale.js
+!hub/strumenti/manuale/
+!hub/strumenti/manuale/index.html
+!hub/strumenti/manuale/ponte.js
+!hub/strumenti/manuale/comandi.css
 !hub/strumenti/parametri/
 !hub/strumenti/parametri/index.html
 !hub/strumenti/parametri/ponte.js

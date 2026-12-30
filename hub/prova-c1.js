@@ -1,7 +1,9 @@
 /* Historical traces, replay preview and supervised HP control. */
 (() => {
   'use strict';
-  const $ = id => document.getElementById(id) ?? window.profileField?.(id);
+  // These nodes keep their identity when hosted by the manual panel.
+  const manualNodes = new Map(['manual-status','manual-directions'].map(id => [id, document.getElementById(id)]));
+  const $ = id => manualNodes.get(id) ?? document.getElementById(id) ?? window.profileField?.(id);
   const R = 6371000;
   const config = window.TERMINATOR_CONFIG || {};
   const shared = config.sharedMap === true;
@@ -2832,7 +2834,7 @@
         show('message', 'Verifica della ripresa in corso…');
       };
       $('replay-stop').onclick = () => { stopManual(); stopReplay(); };
-      window.addEventListener('keydown', event => {
+      function driveKeyDown(event) {
         if (event.code === 'Escape') {
           stopManual();
           stopReplay();
@@ -2858,9 +2860,15 @@
         if (!replayActive) return;
         pauseRequested = true;
         stopReplay('Pausa richiesta al Rover…');
-      });
-      window.addEventListener('keyup', event => {
+      }
+      function driveKeyUp(event) {
         if (event.code === manualKey) stopManual();
+      }
+      window.addEventListener('keydown', driveKeyDown);
+      window.addEventListener('keyup', driveKeyUp);
+      if (drivePage) window.setupManualPanel?.({
+        keyDown: driveKeyDown, keyUp: driveKeyUp, stop: stopManual,
+        canMount: () => !manualBusy && !stepBusy && !runRequested && controlState === 'idle'
       });
       window.addEventListener('focusin', event => {
         if (!event.target.closest(editing)) return;
@@ -2877,6 +2885,7 @@
     } else {
       show('replay-drive-status', 'Controllo Rover via Tailscale indisponibile su questo indirizzo.');
       show('replay-actuation', 'Solo anteprima');
+      if (drivePage) window.setupManualPanel?.();
     }
     show('refresh', 'Aggiorna archivio HP');
     $('delete-trace').hidden = false;
