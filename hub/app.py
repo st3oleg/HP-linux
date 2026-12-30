@@ -125,8 +125,12 @@ def create_app():
         return send_file(HERE / "video-trial.js")
 
     @app.get("/prova-c1.html")
+    @app.get("/prova-c1.js")
+    @app.get("/plancia.js")
+    @app.get("/plancia.css")
+    @app.get("/prova-sensori.html")
     def c1_test():
-        return send_file(HERE / "prova-c1.html")
+        return send_file(HERE / request.path[1:])
 
     @app.get("/dashboard-background.png")
     def dashboard_background():

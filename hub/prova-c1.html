@@ -1,158 +1,430 @@
 <!doctype html>
 <html lang="it">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prova C1 · Video e LiDAR diretti</title>
-<style>
-  :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101725; color: #e6eefb; }
-  body { max-width: 1480px; margin: auto; padding: 24px; }
-  a { color: #89d9ff; }
-  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; }
-  section { min-width: 0; }
-  h2 { font-size: 1.1rem; }
-  iframe { display: block; width: 100%; height: 640px; border: 0; border-radius: 10px; background: #09111c; }
-  video { display: block; width: 100%; aspect-ratio: 4 / 3; background: #09111c; border-radius: 10px; }
-</style>
-<a href="/">Torna al dashboard</a>
-<h1>Prova C1</h1>
-<button id="record" type="button">Registra 10 secondi</button>
-<button id="download" type="button" disabled>Scarica registro JSON</button>
-<p id="record-status" role="status">Registra gli eventi dei due flussi.</p>
-<main>
-  <section>
-    <h2>Video USB 1</h2>
-    <p id="video-status" role="status">Connessione al video del Rover…</p>
-    <video id="player" autoplay playsinline muted aria-label="Video WebRTC della USB 1"></video>
-  </section>
-  <section id="lidar-panel" hidden>
-    <h2>LiDAR</h2>
-    <p><a id="lidar-link" target="_blank" rel="noopener">Apri il Telemetro del Rover in una scheda</a></p>
-    <iframe id="lidar-frame" title="Telemetro LiDAR del Rover"></iframe>
-  </section>
-</main>
-<script src="/runtime-config.js"></script>
-<script src="/autopilota-video.js"></script>
-<script>
-  const videoStatus = document.getElementById('video-status');
-  const player = document.getElementById('player');
-  const origin = window.TERMINATOR_CONFIG?.roverHttpsOrigin;
-  const endpoint = origin ? new URL('/usb1/whep', origin) : null;
-  if (endpoint) endpoint.port = '8443';
-  const lidarFrame = document.getElementById('lidar-frame');
-  const lidarUrl = origin ? new URL('/telemetro.html', origin) : null;
-  const recordButton = document.getElementById('record');
-  const downloadButton = document.getElementById('download');
-  const recordStatus = document.getElementById('record-status');
-  let stopVideo;
-  let recording;
-  let saved;
-  let frames = 0;
-  let lastFrame;
-
-  function record(source, event, details = {}) {
-    if (!recording) return;
-    recording.events.push({time_ms: Math.round(performance.now() - recording.start), source, event, ...details});
-  }
-
-  function lidarLogging(active) {
-    if (lidarUrl) lidarFrame.contentWindow?.postMessage({type: 'c1-lidar-log-control', active}, lidarUrl.origin);
-  }
-
-  function videoSample() {
-    record('video', 'sample', {frames: frames - recording.startFrames,
-      idle_ms: lastFrame == null ? null : Math.round(performance.now() - lastFrame)});
-  }
-
-  function finish(reason) {
-    if (!recording) return;
-    videoSample();
-    clearInterval(recording.videoTimer);
-    clearTimeout(recording.stopTimer);
-    lidarLogging(false);
-    saved = {format: 'prova-c1-log-v1', started_at: recording.startedAt,
-      duration_ms: Math.round(performance.now() - recording.start), reason, events: recording.events};
-    recording = undefined;
-    recordButton.disabled = false;
-    downloadButton.disabled = false;
-    const lidarReceived = saved.events.some(entry => entry.source === 'lidar' && entry.event !== 'ready');
-    recordStatus.textContent = lidarReceived ? 'Registro pronto' : 'Registro pronto · nessun campione diagnostico dal Telemetro';
-  }
-
-  recordButton.onclick = () => {
-    if (recording) return;
-    recording = {startedAt: new Date().toISOString(), start: performance.now(), startFrames: frames, events: []};
-    recordButton.disabled = true;
-    downloadButton.disabled = true;
-    recordStatus.textContent = 'Registrazione in corso…';
-    record('test', 'start');
-    lidarLogging(true);
-    stop();
-    updateVideo();
-    recording.videoTimer = setInterval(videoSample, 1000);
-    recording.stopTimer = setTimeout(() => finish('complete'), 10000);
-  };
-
-  downloadButton.onclick = () => {
-    if (!saved) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(saved, null, 2)], {type: 'application/json'}));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'prova-c1-' + saved.started_at.replace(/[:.]/g, '-') + '.json';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
-  window.addEventListener('message', event => {
-    if (!recording || event.origin !== lidarUrl?.origin || event.source !== lidarFrame.contentWindow) return;
-    const data = event.data;
-    if (data?.type !== 'c1-lidar-log' || !['ready', 'sample', 'error'].includes(data.kind)) return;
-    const {http, duration_ms, age_ms, rays, points, state, reason} = data;
-    record('lidar', data.kind, {http, duration_ms, age_ms, rays, points, state, reason});
-  });
-  lidarFrame.addEventListener('load', () => { if (recording) lidarLogging(true); });
-
-  function stop() {
-    if (!stopVideo) return;
-    stopVideo();
-    stopVideo = undefined;
-    lastFrame = undefined;
-    videoStatus.textContent = 'Video in pausa';
-  }
-
-  function updateVideo() {
-    if (document.hidden) return stop();
-    if (stopVideo) return;
-    if (!endpoint || typeof watchCamera !== 'function') {
-      videoStatus.textContent = !endpoint ? 'Indirizzo HTTPS del Rover non configurato' : 'Player WebRTC non disponibile';
-      return;
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Prova C1 · Terminator</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css">
+  <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.min.js"></script>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1220;color:#e5edf8}
+    body{max-width:1800px;margin:0 auto;padding:20px;line-height:1.45}
+    [hidden]{display:none!important}
+    nav{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px}a{color:#7dd3fc}
+    h1{margin-bottom:4px}h2{font-size:1.12rem;margin-top:0}
+    #replay-mode{margin:4px 0 16px}
+    .muted{color:#a4b2c6}.panel{background:#142033;border:1px solid #30435c;border-radius:12px;padding:18px;margin:16px 0}
+    label{display:block;margin:12px 0 5px}select,input,button{font:inherit;padding:9px;border-radius:7px}
+    select,input{background:#091523;color:#eef;border:1px solid #496078;max-width:100%}
+    button{background:#2563eb;color:white;border:0;cursor:pointer;margin:12px 8px 0 0}
+    button.secondary{background:#34465e}button:disabled{opacity:.5;cursor:not-allowed}
+    #replay-stop{background:#b91c1c}
+    #delete-trace{background:#7f2632}
+    .workspace{display:grid;grid-template-columns:var(--settings-width,calc(50% - 8px)) 16px minmax(0,1fr);align-items:start}
+    .settings-pane,.monitor-pane{min-width:0}
+    .settings-pane h1{margin-top:0}
+    .settings-pane input,.settings-pane select{box-sizing:border-box}
+    .settings-pane fieldset{min-width:0}
+    .pane-divider{position:relative;align-self:stretch;cursor:col-resize;touch-action:none;user-select:none;border-radius:4px}
+    .pane-divider::before{content:"";position:absolute;inset:0 auto 0 7px;width:2px;background:#30435c;border-radius:2px}
+    .pane-divider::after{content:"";position:sticky;display:block;top:calc(50vh - 24px);width:6px;height:48px;margin:0 auto;border-radius:4px;background:#6c86a5}
+    .pane-divider:hover::before,.pane-divider:focus-visible::before,.pane-divider[data-dragging]::before{background:#7dd3fc}
+    .pane-divider:focus-visible,.guidance-panel button:focus-visible{outline:2px solid #7dd3fc;outline-offset:1px}
+    .monitor-pane{position:sticky;top:16px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:10px;height:max(480px, calc(100dvh - 36px));isolation:isolate}
+    .map-jump{display:none}
+    .manual-toolbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+    .manual-directions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:min(100%, 228px);margin:0 auto}
+    .manual-directions button{margin:0;touch-action:none;user-select:none}
+    .manual-directions .manual-forward{grid-column:2}
+    .manual-directions .manual-left{grid-column:1}
+    .badge{display:inline-block;border-radius:6px;padding:4px 9px;background:#374151}
+    .error{color:#fda4af}.ok{color:#86efac}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
+    #reason[data-level="alert"],#reason[data-level="warning"]{color:#fff}
+    #reason[data-level="alert"]{--reason-dot:#fb923c}
+    #reason[data-level="warning"]{--reason-dot:#f87171}
+    #reason[data-level="alert"]::before,#reason[data-level="alert"]::after,
+    #reason[data-level="warning"]::before,#reason[data-level="warning"]::after{
+      content:"";display:inline-block;width:.58em;height:.58em;border-radius:50%;
+      background:var(--reason-dot);margin-inline:.35em;vertical-align:.07em;
     }
-    stopVideo = watchCamera(player, endpoint, {
-      diagnostics: true,
-      onStatus: message => {
-        videoStatus.textContent = message || 'Video diretto attivo';
-        record('video', 'status', {message: videoStatus.textContent});
-      },
-      onFrame: now => {
-        frames++;
-        lastFrame = now;
-        if (recording && frames === recording.startFrames + 1) record('video', 'first_frame');
-      }
-    });
-  }
-
-  if (lidarUrl) {
-    document.getElementById('lidar-link').href = lidarUrl;
-    lidarUrl.searchParams.set('c1-log', '1');
-    lidarFrame.src = lidarUrl;
-    document.getElementById('lidar-panel').hidden = false;
-  }
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) finish('tab_hidden');
-    updateVideo();
-  });
-  window.addEventListener('pageshow', updateVideo);
-  window.addEventListener('pagehide', stop);
-  updateVideo();
-</script>
+    dt{color:#a4b2c6}dd{margin:0;overflow-wrap:anywhere}
+    .history-lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}.history-lists>div{min-width:0}.history-lists select{width:100%;min-height:190px}#trace-title:empty{display:none}
+    #geo-map{grid-column:1/-1;min-width:0;border:1px solid #30435c;border-radius:8px;background:#0d192a;z-index:0}
+    .guidance-panel{position:absolute;right:0;bottom:0;z-index:1;box-sizing:border-box;width:40%;height:40%;background:#0d192a;border:1px solid #496078;border-radius:8px;overflow:hidden;box-shadow:0 4px 20px #0007;cursor:pointer}
+    .guidance-panel:not([hidden]){display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+    .guidance-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px;padding:8px 9px 4px}
+    .guidance-header h3{margin:0;font-size:.8rem}
+    .guidance-actions{display:flex;gap:4px}
+    .guidance-header button{margin:0;padding:0 5px;min-height:28px;line-height:1}
+    .guidance-actions .guidance-zoom{min-width:32px}
+    .guidance-header button[aria-disabled="true"]{opacity:.5;cursor:default}
+    .guidance-caption{padding:3px 9px 8px}
+    .guidance-caption p{margin:0;font-size:.72rem;overflow-wrap:anywhere}
+    #guidance-metrics:empty{display:none}
+    #guidance-canvas{display:block;width:100%;height:100%;min-height:0}
+    #replay-parameters{margin:12px 0}
+    #replay-parameters summary{cursor:pointer}
+    .replay-parameters-table{width:100%;border-collapse:collapse;font-size:.86rem}
+    .replay-parameters-table th,.replay-parameters-table td{padding:5px;text-align:left;border-bottom:1px solid #30435c}
+    .replay-parameters-table input{box-sizing:border-box;width:100%;min-width:4rem;margin:0}
+    .straight-control input{height:36px;accent-color:#86e1ae;cursor:pointer}
+    .straight-control input:disabled{cursor:default}
+    .straight-control small{display:block;color:#b9c9de;line-height:1.45;margin-bottom:6px}
+    #straight-target{color:#86e1ae;font-weight:700;font-variant-numeric:tabular-nums}
+    .trace-downloads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .trace-downloads button{min-width:0;white-space:normal;overflow-wrap:anywhere;margin:0}
+    @media (max-height:580px){.monitor-pane{position:relative;top:auto}}
+    @media (max-width:760px){
+      body{padding:12px}
+      .workspace{display:flex;flex-direction:column;gap:12px}
+      .workspace>*{width:100%}
+      .pane-divider{display:none}
+      .monitor-pane{--manual-default-width:100%;position:relative;top:auto;height:auto;grid-template-rows:auto auto}
+      #geo-map{aspect-ratio:1}
+      .map-jump{display:inline-block;margin-bottom:12px}
+      dl{grid-template-columns:minmax(0,auto) minmax(0,1fr)}
+    }
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.grid>*{min-width:0}
+    body.drive-page{box-sizing:border-box;max-width:none;height:100dvh;padding:8px;display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;overflow:hidden}
+    #drive-rec,#drive-rec-all{padding:8px;font-size:.88rem;background:#34465e;color:white}
+    #drive-rec-all{background:#11665a}
+    .trace-downloads :is(#drive-rec,#drive-rec-all)[aria-pressed=true]{background:#923451}
+    #drive-rec-status{font-size:.84rem;overflow-wrap:anywhere}
+    #drive-rec-status[data-phase=active]{color:#86efac}
+    #drive-rec-status:is([data-phase=error],[data-phase=warning],[data-phase=partial]){color:#fcd34d}
+    .drive-nav{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:0;padding:2px 6px}
+    .drive-board:not([hidden]){display:grid;min-height:0;grid-template-columns:minmax(0,calc(var(--drive-x,40%) - 5px)) 10px minmax(0,1fr);grid-template-rows:minmax(0,calc(var(--drive-y,60%) - 5px)) 10px minmax(0,1fr)}
+    .drive-tile{min-width:0;min-height:0;position:relative;overflow:hidden;border:1px solid #30435c;border-radius:10px;background:#101b2c}
+    .drive-map{grid-area:1/1}
+    .drive-map #geo-map{position:absolute;inset:0;aspect-ratio:auto}
+    .replay-rover-marker svg{display:block;fill:#38bdf8;stroke:#0f172a;stroke-width:1.75;filter:drop-shadow(0 1px 3px #0f172a)}
+    .replay-rover-marker .replay-rover-arrow,.replay-rover-marker.has-heading .replay-rover-dot{display:none}
+    .replay-rover-marker.has-heading .replay-rover-arrow{display:block}
+    #drive-map-center{position:absolute;top:8px;right:8px;z-index:1;margin:0}
+    #replay-trace-legend{position:absolute;right:8px;bottom:8px;z-index:1;margin:0;padding:4px 8px;border-radius:6px;background:#101b2c}
+    #replay-trace-legend span{display:inline-block;margin:0 4px 0 8px;font-weight:bold}
+    .trace-reference-key{color:#38bdf8}.trace-recorded-key{color:#e879f9}.trace-peak-key{color:#fb923c}
+    .drive-guide{grid-area:3/1}
+    .drive-guide .guidance-panel{position:relative;inset:auto;width:100%;height:100%;border:0;cursor:default}
+    .drive-motors{grid-area:1/3;container-type:inline-size;overflow:auto;overscroll-behavior:contain}
+    .drive-motors-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:12px;min-height:100%;padding:12px;box-sizing:border-box}
+    .drive-manual{display:grid;align-content:center;justify-items:center;gap:clamp(6px,2vh,18px);min-width:0}
+    .drive-motors #replay-live-status{margin:0;padding:10px;align-self:start;min-width:0;overflow-wrap:anywhere}
+    .drive-motors #replay-live-status dl{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:5px 10px;margin-bottom:0}
+    .drive-motors #approach-label,.drive-motors #approach-status,
+    .drive-motors #replay-actuation-label,.drive-motors #replay-actuation{display:none}
+    #replay-lap-area{margin-top:12px}
+    #replay-lap-area h3{margin:0}
+    #replay-lap-area-list{margin:6px 0 0;padding-inline-start:1.5em}
+    #replay-peaks{margin-top:12px}
+    #replay-peaks h3{margin:0}
+    #replay-peaks-list{list-style:none;padding:0;margin:6px 0}
+    #replay-peaks-list button{margin:0 0 4px;padding:4px 8px;text-align:left;white-space:normal}
+    .replay-peak-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+    .replay-peak-nav button{margin:0;padding:4px 8px}
+    @container (max-width:510px){
+      .drive-motors-layout{grid-template-columns:minmax(0,1fr)}
+    }
+    .drive-pwm{display:flex;justify-content:space-around;gap:16px;width:min(90%,320px);font:700 clamp(1.05rem,3vw,2rem) ui-monospace,monospace;font-variant-numeric:tabular-nums}
+    .drive-controls{grid-area:3/3;display:grid;grid-template-rows:auto minmax(0,1fr)}
+    .drive-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;background:#17263a}
+    .drive-toolbar button{margin:0;padding:6px 9px}
+    .drive-scroll{overflow:auto;overscroll-behavior:contain;padding:0 12px 12px}
+    .drive-scroll .panel{padding:10px;margin:10px 0}
+    .drive-scroll #replay-live-actions{margin-top:8px}
+    .drive-scroll #replay-live-actions>p{display:none}
+    @media(max-width:620px){
+      body.drive-page{padding:4px;gap:4px}
+      .drive-toolbar{padding:4px}
+      .drive-toolbar button{font-size:.77rem}
+      .drive-scroll{padding:0 5px 5px}
+      .drive-motors .manual-directions button{padding:2px;min-height:26px}
+    }
+  </style>
+  <link rel="stylesheet" href="plancia.css">
+  <script src="runtime-config.js"></script>
+</head>
+<body>
+  <div class="workspace" id="replay-workspace">
+  <main class="settings-pane" id="settings-pane" aria-label="Impostazioni e passaggi">
+  <nav><a href="index.html">Mappa Live</a><a id="replay-teleop" href="autopilota.html" target="_blank" rel="noopener">Autopilota</a><a id="replay-archive" href="registrazioni.html" hidden>Registrazioni</a><a href="vigneto.html">Vigneto</a></nav>
+  <h1 id="page-title">Riproduzione traccia</h1>
+  <p id="replay-mode" class="muted">Preparazione e anteprima live. Questa pagina non avvia il movimento: i motori restano sotto il controllo manuale.</p>
+  <a class="map-jump" href="#monitor-pane">Vai alla mappa e ai comandi</a>
+  <section class="panel">
+    <h2>1. Storico delle tracce</h2>
+    <div id="replay-rover-connect">
+    <label for="rover-url">Indirizzo del Rover</label>
+    <input id="rover-url" type="url" size="42" placeholder="http://terminator.local:8080">
+    <button id="connect" type="button">Connetti al Rover</button>
+    <span id="connection" class="badge">Non connesso</span>
+    <p class="muted">Se hai aperto questa pagina con <code>file:///</code>, indica qui l’indirizzo del Rover. Puoi anche aprire <a id="rover-page" href="#">la pagina servita dal Rover</a> per condividere automaticamente il geofence selezionato nella Mappa.</p>
+    </div>
+    <div id="local-trace-import" hidden>
+      <div class="grid">
+        <div><label for="pc-files">Tracce dal PC (più file JSON)</label><input id="pc-files" type="file" accept=".json,application/json" multiple></div>
+        <div><label for="pc-folder">Oppure scegli una cartella del PC</label><input id="pc-folder" type="file" webkitdirectory multiple></div>
+      </div>
+      <p class="muted">I file selezionati restano nel browser durante la consultazione.</p>
+    </div>
+    <div class="history-lists">
+      <div>
+        <label id="history-label" for="history">Registrazioni disponibili</label>
+        <select id="history" size="8"><option value="">Caricamento delle registrazioni…</option></select>
+      </div>
+      <div id="calibration-column" hidden>
+        <label for="calibration-history">Tracce di calibrazione</label>
+        <select id="calibration-history" size="8"></select>
+      </div>
+    </div>
+    <button id="refresh" class="secondary" type="button">Aggiorna storico Rover</button>
+    <button id="delete-trace" type="button" disabled hidden>Elimina traccia</button>
+    <p id="history-status" class="muted" role="status">In attesa delle registrazioni.</p>
+    <p id="trace-title" class="muted" role="status"></p>
+  </section>
+  <section class="panel">
+    <h2>2. Disegna o scegli il geofence</h2>
+    <p id="fence-status" class="muted">Cerco l’area selezionata in <a href="index.html">Mappa Live</a>…</p>
+    <p class="muted">Puoi disegnare qui un nuovo poligono, modificare quello mostrato oppure usare l’area selezionata in Mappa Live. Verde: partenza della traccia; rosso: arrivo.</p>
+    <fieldset id="trace-editor" hidden>
+      <legend>Modifica traccia</legend>
+      <label for="trace-endpoint">Parte da modificare</label>
+      <select id="trace-endpoint">
+        <option value="start">Partenza</option>
+        <option value="end" selected>Arrivo</option>
+        <option value="join">Entrambe le estremità</option>
+      </select>
+      <button id="trace-line-tool" type="button" class="secondary" aria-pressed="false">Linea</button>
+      <button id="trace-trim-tool" type="button" class="secondary" aria-pressed="false">Ritaglia</button>
+      <button id="trace-close" type="button" class="secondary" disabled>Collega inizio-fine</button>
+      <button id="trace-undo" type="button" class="secondary">Indietro</button>
+      <button id="trace-redo" type="button" class="secondary">Avanti</button>
+      <label for="trace-copy-name">Nome della nuova traccia</label>
+      <input id="trace-copy-name" type="text" maxlength="80">
+      <button id="trace-save" type="button">Salva copia</button>
+      <p id="trace-editor-status" role="status">Seleziona una traccia.</p>
+    </fieldset>
+    <p id="map-status" class="muted">La mappa satellitare richiede Internet.</p>
+    <button id="fence-draw" type="button">Disegna poligono</button>
+    <button id="fence-edit" class="secondary" type="button">Modifica vertici</button>
+    <button id="fence-clear" class="secondary" type="button">Rimuovi poligono</button>
+    <button id="center-trace" class="secondary" type="button">Centra traccia</button>
+    <p class="muted">Per chiudere il disegno, clicca il primo vertice. Dopo la modifica, premi di nuovo “Modifica vertici”.</p>
+    <div id="local-fence-import" hidden>
+      <label for="fence-file">Importa un file <code>.geojson</code> o <code>.json</code> con un singolo poligono</label>
+      <input id="fence-file" type="file" accept=".json,.geojson,application/geo+json">
+    </div>
+    <button id="use-map-fence" class="secondary" type="button">Usa il geofence selezionato in Mappa Live</button>
+    <label for="fence-name">Nome del geofence da salvare</label>
+    <input id="fence-name" type="text" maxlength="64" value="Geofence_1">
+    <div>
+      <button id="save-pc-fence" type="button" disabled>Salva sul PC in Geofencing</button>
+      <button id="save-rover-fence" type="button" disabled>Salva sul Rover in Geofencing</button>
+    </div>
+    <p id="fence-save-status" class="muted">Sul PC scegli la cartella principale <code>boyz-terminator-main</code>: la pagina userà la sottocartella <code>Geofencing</code>.</p>
+    <label id="replay-fence-label" for="saved-fences">Geofence salvati sul Rover</label>
+    <select id="saved-fences"><option value="">Nessun elenco caricato</option></select>
+    <button id="refresh-fences" class="secondary" type="button">Aggiorna elenco</button>
+    <button id="open-rover-fence" class="secondary" type="button">Apri geofence scelto</button>
+    <button id="open-replay" type="button" disabled hidden>Conferma e vai a Riproduzione</button>
+    <p id="management-status" class="muted" role="status" hidden></p>
+    <div id="replay-live-actions">
+    <p class="muted">La traccia deve restare interamente all’interno del poligono, con almeno 0,75 m di margine per il suo centro. Questo margine è solo un parametro iniziale di verifica, non garantisce lo spazio per l’intero robot.</p>
+    <button id="load" type="button" disabled>Valida la traccia selezionata e mostra anteprima live</button>
+    <span id="position-check" class="muted" role="status">○ Da validare</span>
+    <button id="unload" class="secondary" type="button">Chiudi anteprima</button>
+    </div>
+  </section>
+  <section id="replay-heading-calibration" class="panel" hidden>
+    <h2>Verifica la bussola WT9011DCL</h2>
+    <p>Avvia la misura, poi tieni premuto W per guidare il Rover in linea retta per 10 secondi. Il Rover confronta il riferimento GNSS con la prua della bussola prima di partire.</p>
+    <button id="measure-heading" type="button">Misura riferimento GNSS</button>
+    <span id="orientation-check" class="muted" role="status">○ Da misurare</span>
+    <p id="heading-measurement-status" role="status">In attesa.</p>
+  </section>
+  <section id="replay-drive" class="panel" hidden>
+    <h2>Riproduzione supervisionata</h2>
+    <p>Usa un’area libera, con apparato di taglio scollegato e arresto fisico a portata di mano. Premi Avvia o Riprendi traccia una volta. Usa la barra spaziatrice per mettere in pausa, oppure STOP o Esc per fermarti. Lascia aperta la pagina durante la corsa (anche in background).</p>
+    <button id="replay-start" type="button" disabled>Avvia riproduzione</button>
+    <button id="replay-resume" type="button" class="secondary" disabled>Riprendi traccia</button>
+    <button id="replay-join" type="button" class="secondary" disabled>Aggancia da qui</button>
+    <button id="replay-stop" type="button" disabled>STOP</button>
+    <details id="replay-parameters" open hidden>
+      <summary>Parametri di prova</summary>
+      <p class="muted" id="replay-parameters-status" role="status">Collega il Rover per caricare i parametri.</p>
+      <label for="replay-preset">Set salvati su HP</label>
+      <select id="replay-preset" disabled><option value="">Valori del profilo Rover</option></select>
+      <label for="replay-preset-name">Nome del set</label>
+      <input id="replay-preset-name" type="text" maxlength="48" autocomplete="off" disabled>
+      <button id="replay-preset-save" class="secondary" type="button" disabled>Salva set su HP</button>
+      <table class="replay-parameters-table">
+        <thead><tr><th scope="col">Parametro</th><th scope="col">Attivo</th><th scope="col">Da provare</th></tr></thead>
+        <tbody><tr><th scope="row">Look-ahead</th><td id="replay-fixed-lookahead" colspan="2">—</td></tr></tbody>
+        <tbody id="replay-parameter-values"></tbody>
+      </table>
+      <p class="muted" id="replay-profile-limits" hidden></p>
+      <button id="replay-parameters-apply" type="button" disabled>Applica e valida</button>
+    </details>
+    <p id="replay-interruptions" class="error" role="alert" hidden></p>
+    <p id="replay-diagnostics-status" class="muted" role="status">Registrazione errori automatica attiva.</p>
+    <button id="replay-diagnostics-download" type="button" class="secondary" disabled>Scarica registro errori</button>
+    <p id="replay-trace-status" class="muted" role="status" hidden></p>
+    <div id="replay-trace-history" hidden>
+      <label for="replay-trace-choice">Traccia percorsa</label>
+      <select id="replay-trace-choice"></select>
+    </div>
+    <div class="trace-downloads">
+      <button id="replay-trace-download" type="button" class="secondary" disabled>Scarica traccia percorsa</button>
+      <button id="replay-drive-download" type="button" class="secondary" disabled>Scarica dati guida (CSV)</button>
+      <button id="drive-rec" type="button" aria-pressed="false" disabled>● Registra traccia + LiDAR + USB 1</button>
+      <button id="drive-rec-all" type="button" aria-pressed="false" disabled>● Registra tutto</button>
+    </div>
+    <p id="drive-rec-status" class="muted" role="status">Collega il Rover per registrare</p>
+    <p id="centering-status" class="muted"></p>
+    <p class="muted">Registra tutto · USB 1, traccia, GPS RTK, IMU, LiDAR, scostamenti, PWM, velocità e stato RTCM sul Rover. La pausa chiude il file.</p>
+    <p id="replay-drive-status" role="status">Collega il Rover, fermalo e valida la posa oppure usa Aggancia da qui.</p>
+    <dl id="replay-checks" aria-label="Controlli di avvio">
+      <dt>Collegamento Rover</dt><dd id="check-link">○ In attesa</dd>
+      <dt>Traccia e margine</dt><dd id="check-mission">○ In attesa</dd>
+      <dt>Geofence a bordo</dt><dd id="check-fence">○ In attesa</dd>
+      <dt>Profilo motori</dt><dd id="check-profile">○ In attesa</dd>
+      <dt>GNSS RTK</dt><dd id="check-rtk">○ In attesa</dd>
+      <dt>Correzioni RTCM</dt><dd id="check-rtcm">○ In attesa</dd>
+      <dt>Bussola WT9011DCL</dt><dd id="check-orientation">○ In attesa</dd>
+      <dt>Raccordo / ingresso</dt><dd id="check-alignment">○ In attesa</dd>
+    </dl>
+  </section>
+  <section id="replay-live-status" class="panel">
+    <h2>Stato</h2>
+    <p id="message" class="muted">In attesa.</p>
+    <dl>
+      <dt>Missione</dt><dd id="active-mission">—</dd>
+      <dt>Motivo blocco</dt><dd id="reason"><span id="reason-message" aria-live="polite">—</span><span id="reason-clock"></span></dd>
+      <dt title="Tempo di andata e ritorno via WebSocket tra questa pagina e il Rover">Ping</dt><dd id="replay-ping">—</dd>
+      <dt id="approach-label" hidden>Raccordo</dt><dd id="approach-status" hidden>—</dd>
+      <dt>Errore laterale</dt><dd id="cross">—</dd>
+      <dt>Distanza dal confine</dt><dd id="clearance">—</dd>
+      <dt id="goal-label">Distanza dalla meta</dt><dd id="goal">—</dd>
+      <dt>Curvatura richiesta</dt><dd id="curvature">—</dd>
+      <dt>Bersaglio locale</dt><dd id="target">—</dd>
+      <dt id="replay-actuation-label">Attuazione</dt><dd id="replay-actuation">In attesa di validazione.</dd>
+    </dl>
+    <section id="replay-lap-area" aria-labelledby="replay-lap-area-heading" hidden>
+      <h3 id="replay-lap-area-heading">Area tra le tracce per giro</h3>
+      <p id="replay-lap-area-empty" class="muted">In attesa di campioni sulla traccia.</p>
+      <ul id="replay-lap-area-list"></ul>
+    </section>
+    <section id="replay-peaks" aria-labelledby="replay-peaks-heading" hidden>
+      <h3 id="replay-peaks-heading">Picchi di scostamento</h3>
+      <ul id="replay-peaks-list"></ul>
+      <div class="replay-peak-nav">
+        <button id="replay-peaks-prev" class="secondary" type="button" aria-label="Picchi precedenti">Indietro</button>
+        <span id="replay-peaks-count" class="muted" role="status"></span>
+        <button id="replay-peaks-next" class="secondary" type="button" aria-label="Picchi successivi">Avanti</button>
+      </div>
+    </section>
+  </section>
+  </main>
+  <div class="pane-divider" id="pane-divider" role="separator" aria-label="Larghezza colonna impostazioni" aria-orientation="vertical" aria-controls="settings-pane" aria-valuemin="32" aria-valuemax="68" aria-valuenow="50" tabindex="0"></div>
+  <aside class="monitor-pane" id="monitor-pane" aria-label="Mappa e comandi manuali">
+      <div id="geo-map" aria-label="Mappa della traccia e del geofence"></div>
+  </aside>
+  </div>
+  <nav class="drive-nav" id="drive-nav" hidden><a href="/">Dashboard</a><a href="gestione.html">Gestione</a><a href="prova-sensori.html">Prova sensori diretti</a><a id="open-lidar" target="_blank" rel="noopener" hidden>Telemetro LiDAR ↗</a><span id="drive-mission" class="muted" role="status"></span>
+  </nav>
+  <main class="drive-board" id="drive-board" hidden aria-label="Riproduzione della traccia">
+    <section class="drive-tile drive-map" id="drive-map" aria-label="Mappa della missione">
+      <button id="drive-map-center" class="secondary" type="button">Centra</button>
+      <p id="replay-trace-legend" hidden><span class="trace-reference-key" aria-hidden="true">━</span>Traccia manuale <span class="trace-recorded-key" aria-hidden="true">━</span>Percorsa <span id="replay-peak-legend" hidden><span class="trace-peak-key" aria-hidden="true">●</span>Picchi di scostamento</span></p>
+    </section>
+    <section class="drive-tile drive-motors" id="drive-motors" aria-label="Radiocomando">
+      <div class="drive-motors-layout" id="drive-motors-layout">
+        <div class="drive-manual">
+          <div class="drive-pwm"><output id="drive-sx" aria-label="PWM sinistro">—%</output><output id="drive-dx" aria-label="PWM destro">—%</output></div>
+          <div class="manual-directions" id="manual-directions">
+            <button class="manual-forward" type="button" data-drive="forward" disabled>Avanti</button>
+            <button class="manual-left" type="button" data-drive="left" disabled>Sinistra</button>
+            <button type="button" data-drive="reverse" disabled>Indietro</button>
+            <button type="button" data-drive="right" disabled>Destra</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="drive-tile drive-guide" id="drive-guide" aria-label="Vista di guida">
+      <section class="guidance-panel" id="guidance-panel" hidden aria-labelledby="guidance-heading">
+        <div class="guidance-header">
+          <h3 id="guidance-heading">Vista di guida</h3>
+          <div class="guidance-actions">
+            <button id="guidance-zoom-in" class="secondary guidance-zoom" type="button" aria-label="Ingrandisci la Vista di guida">+</button>
+            <button id="guidance-zoom-out" class="secondary guidance-zoom" type="button" aria-label="Riduci la Vista di guida">−</button>
+            <button id="guidance-center" class="secondary" type="button" aria-label="Centra la Vista di guida">Centra</button>
+          </div>
+        </div>
+        <canvas id="guidance-canvas" aria-label="Vista ravvicinata del Rover e direzione richiesta"></canvas>
+        <div class="guidance-caption"><p id="guidance-status" class="muted" role="status">In attesa della riproduzione</p><p id="guidance-metrics" class="muted"></p></div>
+      </section>
+    </section>
+    <section class="drive-tile drive-controls" id="drive-controls" aria-label="Verifiche e stato">
+      <div class="drive-toolbar" id="drive-toolbar"><button id="manual-connect" class="secondary" type="button">Collega Rover</button></div>
+      <div class="drive-scroll" id="drive-scroll" tabindex="0" aria-label="Controlli e stato scorrevoli"><p id="manual-status" role="status">Rover scollegato.</p></div>
+    </section>
+  </main>
+  <dialog id="rover-disconnect-dialog" class="panel" aria-labelledby="rover-disconnect-title">
+    <h2 id="rover-disconnect-title">Collegamento Rover interrotto</h2>
+    <p id="rover-disconnect-detail"></p>
+    <form method="dialog"><button type="submit">Chiudi</button></form>
+  </dialog>
+  <script src="guidance-view.js?v=3"></script>
+  <script src="replay-lap-area.js?v=4"></script>
+  <template id="plancia">
+    <div class="presets">
+      <strong>Terminator · Prova C1</strong>
+      <button title="Tutti gli strumenti">C1</button>
+      <button title="Mappa in primo piano">C2</button>
+      <button title="Videocamera in primo piano">C3</button>
+      <button id="overview" hidden>← Indietro</button>
+    </div>
+    <aside class="telemetry">
+      <div id="power"><small>Motori · SX / DX</small></div>
+      <div><small>Parametri ed errori</small>
+        <div>Laterale <b data-copy="cross"></b> · Confine <b data-copy="clearance"></b></div>
+        <div>Ping <b data-copy="replay-ping"></b></div>
+        <strong class="error" data-copy="reason-message"></strong>
+      </div>
+      <div><small>Percezione · solo avvisi</small>
+        <button id="sensors" aria-pressed="false">Mostra sensori</button>
+        <div id="alert-state">Nessun arresto automatico</div>
+      </div>
+      <div><label for="quick-pwm">Rettilinei <b id="quick-target"></b></label>
+        <input id="quick-pwm" type="range" min="40" max="70" disabled>
+        <button id="quick-apply" disabled>Applica e valida</button>
+      </div>
+    </aside>
+    <div class="instruments">
+      <section class="view"><button>USB 1 ↗</button>
+        <canvas id="camera" width="640" height="480"></canvas>
+        <footer><label><input id="people" type="checkbox" checked> YOLO</label>
+        <label><input type="checkbox" id="rays"> LiDAR</label> <span id="camera-status">Spenta</span></footer>
+      </section>
+      <section class="view"><button>Mappa RTK ↗</button></section>
+      <section class="view"><button>LiDAR ↗</button>
+        <canvas id="radar" width="520" height="520"></canvas>
+        <footer id="laser-status">In attesa · raggio 6 m</footer>
+      </section>
+      <section class="view"><button>Vista di guida ↗</button></section>
+    </div>
+    <nav class="sections">
+      <a href="#drive-motors">Guida manuale</a><a href="#parameters-card">Parametri</a>
+      <a href="#replay-drive">Registrazione</a><a href="#replay-diagnostics-status">Errori</a>
+      <a href="#replay-checks">Controlli</a><a href="#drive-nav">↑ Strumenti</a>
+    </nav>
+    <div class="columns"><div id="left">
+      <section class="panel" id="parameters-card"><h2>Parametri di guida</h2></section>
+    </div><div id="right"></div></div>
+  </template>
+  <script src="plancia.js"></script>
+  <script src="prova-c1.js?v=63"></script>
+</body>
 </html>
