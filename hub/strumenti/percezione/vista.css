@@ -1,0 +1,9 @@
+body{margin:0;color:#e4edf6;font:16px/1.45 system-ui}
+main{display:flow-root;overflow-wrap:anywhere}
+#images:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:1292px}
+figure{margin:0;min-width:0}
+canvas{display:block;width:100%;background:#081420;border-radius:10px}
+figcaption,#metrics{color:#b4cad8}
+strong{display:block;margin:8px 0;color:#fcd34d}
+strong.alert{background:#76233a;color:white;padding:8px;border-radius:8px}
+@media(max-width:650px){#images:not([hidden]){grid-template-columns:1fr}}

@@ -99,5 +99,40 @@ function setupDirectSensors({restartForTest = false} = {}) {
     if (document.hidden) finish('tab_hidden');
   });
   window.addEventListener('pagehide', () => finish('page_hidden'));
+  const panel = document.getElementById('perception-panel');
+  if (panel) {
+    const frame = document.getElementById('perception-frame');
+    const info = document.getElementById('perception-info');
+    let locked = true;
+    let report = 'Attesa del modulo…';
+    let module;
+    function syncPanel() {
+      const active = panel.open && !locked && !document.hidden;
+      frame.hidden = !active || !module;
+      info.textContent = locked ? 'Percezione sospesa · comandi impegnati' : report;
+      module?.enable(active);
+    }
+    window.setPerceptionLock = value => {
+      if (locked === value) return;
+      locked = value;
+      syncPanel();
+    };
+    panel.addEventListener('toggle', syncPanel);
+    document.addEventListener('visibilitychange', syncPanel);
+    window.addEventListener('pageshow', syncPanel);
+    window.addEventListener('pagehide', () => module?.enable(false));
+    frame.addEventListener('load', () => {
+      module = frame.contentWindow.perception;
+      report = module ? 'Attesa dati…' : 'Modulo percezione non disponibile';
+      if (module) module.observe((message, event, metrics, height) => {
+        report = message;
+        if (!locked) info.textContent = message;
+        if (height > 0) frame.style.height = height + 'px';
+        if (event) record('perception', event, metrics);
+      });
+      syncPanel();
+    });
+    frame.src = '/strumenti/percezione/index.html';
+  }
   return {setView};
 }

@@ -2596,6 +2596,7 @@
     $('capture-frame').inert = locked;
     window.setCaptureLock?.(locked);
     window.setProfileLock?.(locked);
+    window.setPerceptionLock?.(locked);
     $('lidar-reload').disabled = locked;
     $('lidar-readonly').hidden = !locked;
   }

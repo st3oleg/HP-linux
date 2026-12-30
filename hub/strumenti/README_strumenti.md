@@ -1,6 +1,6 @@
 # Strumenti di Prova C1
 
-## Stato dopo la fase 10
+## Stato dopo la fase 11
 
 Il tag Git `c1-prima-dei-moduli-238e72a` conserva la versione HP precedente alla riorganizzazione. Il branch di lavoro è `debug/c1-prova-hp`.
 
@@ -67,7 +67,15 @@ Il [riquadro manuale](manuale/index.html) ha [stili propri](manuale/comandi.css)
 
 In prova-c1.js restano abilitazioni, gestione tastiera, cattura del puntatore e invio ai socket. Il ponte collega gli stessi gestori tastiera alla finestra figlia e richiama stopManual alla perdita del focus o alla chiusura del riquadro. Non esiste un canale postMessage di guida. In idle una pressione invia un gradino, il rilascio non lo azzera. Durante la misura della bussola il comando continuo termina al rilascio.
 
-### Checklist unica delle fasi 4–10
+## Fase 11 · Percezione informativa
+
+Aprire **Percezione · YOLO e LiDAR via HP** sotto i quattro strumenti, a Rover fermo con trazione disabilitata. La [pagina](percezione/index.html) e il [renderer](percezione/live.js) usano il ponte HP autenticato esistente POST /api/v1/recordings/perception. Il servizio live deve essere attivo sul Rover (porta locale 8094). Il browser non riceve il token. Il pannello parte chiuso e sospende le richieste se chiuso, con scheda nascosta o strumenti bloccati. Nessun comando motori o arresto automatico.
+
+La foto 640 × 480, le tracce di persone, i punti e gli avvisi appartengono alla stessa risposta. L’associazione temporale dei sensori è quella del servizio Rover. Non sovrapporre questi dati al WebRTC o al Telemetro diretti, che hanno tempi propri. Linea tratteggiata per traccia incerta. Distanza solo per traccia confermata con misura valida e LiDAR disponibile. Il ritorno più vicino nel raggio di 6 m può provenire da qualsiasi direzione. STOP simulato è una segnalazione del Rover. Un avviso in memoria non indica necessariamente una presenza attuale. L’assenza di avvisi non garantisce via libera.
+
+La scadenza a 1500 ms include prudenzialmente età dichiarata, intero tempo della richiesta e decodifica. Una foto ripetuta non prolunga la validità. Con la latenza HP già osservata di circa 2,5 s i dati potrebbero scadere prima della visualizzazione. HTTP 503 può dipendere da servizio assente, dati scaduti o errore del ponte. La modalità diretta per la percezione richiederebbe un canale autorizzato sul Rover.
+
+### Checklist unica delle fasi 4–11
 
 A Rover fermo, con trazione disabilitata e senza avviare la riproduzione, aprire **Prova C1** nella scheda della selezione di Gestione.
 
@@ -94,6 +102,10 @@ La geometria di guida in movimento richiede una successiva prova autorizzata.
 - [ ] Nella fase 12, sempre con trazione disabilitata, verificare dai dati di comando gradini senza ripetizioni, STOP e Spazio per azzerare, Esc e perdita del focus dentro e fuori dal riquadro. Prima di riabilitare la trazione verificare entrambi i PWM a zero.
 - [ ] Verificare su banco isolato il rilascio del comando continuo in misura, anche con puntatore fuori dal riquadro, annullamento del tocco o cambio finestra. Controllare che la digitazione nel profilo non attivi comandi.
 
+- [ ] A trazione disabilitata aprire Percezione. Verificare foto, rettangoli YOLO, punti, distanza o indicazione di misura ignota. Confrontare avviso attuale e memoria. Nessuna azione sui motori.
+- [ ] Registrare 10 s con il pannello aperto. Nel JSON cercare source=perception, request_ms, age_ms, fps, tracks, points, lidar, warning, memory o reason. Nessuna foto nel registro.
+- [ ] Controllare che la scadenza cancelli foto e avvisi. Chiudere e riaprire il pannello e cambiare scheda. Verificare sospensione e ripartenza, senza interferenze con video diretto e Telemetro.
+
 ## Collaudo e ripristino sull’HP
 
 Con trazione disabilitata aprire **Prova C1**, verificare video e LiDAR, poi premere **Registra 10 secondi**. Passare da C1 a C2 e C3 e tornare a C1. Scaricare il JSON e verificare gli eventi delle viste, i fotogrammi e i campioni LiDAR. Ripetere dalla pagina dei soli sensori se manca un flusso.
@@ -111,5 +123,4 @@ Per rientrare sul ramo di prova usare `git switch debug/c1-prova-hp` e ricostrui
 
 ## Fasi successive
 
-11. Percezione e sincronizzazione degli avvisi.
 12. Verifica delle disconnessioni, della tastiera e delle protezioni.

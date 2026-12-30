@@ -28,6 +28,10 @@
 !hub/sensori-diretti.js
 !hub/strumenti/
 !hub/strumenti/canale.js
+!hub/strumenti/percezione/
+!hub/strumenti/percezione/index.html
+!hub/strumenti/percezione/live.js
+!hub/strumenti/percezione/vista.css
 !hub/strumenti/manuale/
 !hub/strumenti/manuale/index.html
 !hub/strumenti/manuale/ponte.js

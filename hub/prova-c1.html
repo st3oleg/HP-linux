@@ -418,6 +418,12 @@
       </section>
       <section class="view"><button>Vista di guida ↗</button></section>
     </div>
+    <details class="panel" id="perception-panel">
+      <summary style="cursor:pointer">Percezione · YOLO e LiDAR via HP · solo prova a Rover fermo</summary>
+      <p>Solo informazione. Nessun arresto automatico. I dati si riferiscono alla foto qui sotto, non al video WebRTC.</p>
+      <iframe id="perception-frame" title="Persone e punti LiDAR" inert hidden style="width:100%;border:0"></iframe>
+      <p id="perception-info" role="status">Attesa del modulo…</p>
+    </details>
     <nav class="sections">
       <a href="#drive-motors">Guida manuale</a><a href="#parameters-card">Parametri</a>
       <a href="#replay-drive">Registrazione</a><a href="#capture-frame" id="diagnostics-link">Errori</a>
@@ -430,11 +436,11 @@
 
   <script src="/strumenti/canale.js"></script>
   <script src="/strumenti/lidar/telemetro.js?v=4"></script>
-  <script src="/sensori-diretti.js?v=4"></script>
+  <script src="/sensori-diretti.js?v=11"></script>
   <script src="/strumenti/registrazione/ponte.js"></script>
   <script src="/strumenti/parametri/ponte.js"></script>
   <script src="plancia.js?v=9"></script>
   <script src="/strumenti/manuale/ponte.js"></script>
-  <script src="prova-c1.js?v=70"></script>
+  <script src="prova-c1.js?v=71"></script>
 </body>
 </html>
