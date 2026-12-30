@@ -41,7 +41,8 @@ body.drive-page.cockpit{
 .cockpit .view>button:hover{color:var(--mint)}
 .view>video,.lidar-display{display:block;box-sizing:border-box;width:100%;height:100%;object-fit:contain;background:#051214}
 .lidar-display{position:relative;overflow:hidden}
-#lidar-frame{position:absolute;inset:0;border:0;transform-origin:top left;pointer-events:none}
+#lidar-frame{position:absolute;inset:0;border:0;transform-origin:top left}
+#lidar-frame[inert]{pointer-events:none}
 .view footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;font-size:.84rem}
 .view label{margin:0}
 .cockpit .view .drive-tile{grid-area:2/1/4/2;border:none;border-radius:0}

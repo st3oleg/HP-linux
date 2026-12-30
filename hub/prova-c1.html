@@ -413,9 +413,11 @@
       </section>
       <section class="view" id="lidar-panel"><button>LiDAR ↗</button>
         <div class="lidar-display">
-          <iframe id="lidar-frame" title="Telemetro LiDAR del Rover" inert tabindex="-1"></iframe>
+          <iframe id="lidar-frame" title="Telemetro LiDAR del Rover" inert></iframe>
         </div>
-        <footer><a id="lidar-link" target="_blank" rel="noopener">Apri Telemetro ↗</a></footer>
+        <footer><a id="lidar-link" target="_blank" rel="noopener">Apri Telemetro ↗</a>
+          <span id="lidar-readonly" hidden>Solo visualizzazione</span>
+        </footer>
       </section>
       <section class="view"><button>Vista di guida ↗</button></section>
     </div>

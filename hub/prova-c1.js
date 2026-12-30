@@ -821,6 +821,7 @@
         || (controlState === 'measuring' && button.dataset.drive !== 'forward');
     }
     if (drivePage) {
+      updateLidarInteraction();
       $('replay-stop').disabled = !manualBusy && !stepBusy
         && !['preparing', 'ready', 'running', 'stopping', 'reconnecting'].includes(controlState);
       refreshParameterControls();
@@ -2580,6 +2581,16 @@
       : 'Seleziona una missione in Gestione.');
   }
 
+  function updateLidarInteraction() {
+    const frame = $('lidar-frame');
+    if (!frame) return;
+    // Durante la guida Esc e Spazio devono restare disponibili alla plancia.
+    const locked = controlState !== 'idle' || manualBusy || stepBusy || runRequested;
+    if (locked && document.activeElement === frame) frame.blur();
+    frame.inert = locked;
+    $('lidar-readonly').hidden = !locked;
+  }
+
   function setupDriveBoard() {
     setupParameters(null);
     document.body.classList.add('drive-page');
@@ -2656,6 +2667,7 @@
     $('drive-map-center').onclick = () => $('center-trace').click();
 
     window.setupCockpit();
+    updateLidarInteraction();
     const keys = {forward: 'W', left: 'A', reverse: 'S', right: 'D'};
     for (const button of $('manual-directions').querySelectorAll('[data-drive]')) {
       button.setAttribute('aria-label', button.textContent);
