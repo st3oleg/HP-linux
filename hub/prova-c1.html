@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prova C1 · Video e LiDAR</title>
+<style>
+  :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101725; color: #e6eefb; }
+  body { max-width: 1080px; margin: auto; padding: 24px; }
+  a { color: #89d9ff; }
+  button { font: inherit; padding: 8px 14px; cursor: pointer; }
+  section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+  article { padding: 14px; border: 1px solid #334661; border-radius: 10px; }
+  h2 { margin: 0 0 10px; font-size: 1rem; }
+  canvas { display: block; width: 100%; height: auto; background: #09111c; }
+</style>
+<a href="/">Torna al dashboard</a>
+<h1>Prova C1</h1>
+<button id="sensors" type="button" aria-pressed="false">Mostra sensori</button>
+<p id="status" role="status">Vista disattivata</p>
+<section>
+  <article><h2>Video USB 1</h2><canvas id="video" width="640" height="480"></canvas></article>
+  <article><h2>LiDAR · 6 m</h2><canvas id="lidar" width="480" height="480"></canvas></article>
+</section>
+<script>
+  const toggle = document.getElementById('sensors');
+  const status = document.getElementById('status');
+  const video = document.getElementById('video').getContext('2d');
+  const lidar = document.getElementById('lidar').getContext('2d');
+  let session;
+  let nextPoll;
+  let expiry;
+
+  function clear(message) {
+    clearTimeout(expiry);
+    video.clearRect(0, 0, 640, 480);
+    lidar.clearRect(0, 0, 480, 480);
+    status.textContent = message;
+  }
+
+  function drawLidar(points) {
+    lidar.clearRect(0, 0, 480, 480);
+    lidar.strokeStyle = '#426865';
+    for (let radius = 37; radius <= 222; radius += 37) {
+      lidar.beginPath();
+      lidar.arc(240, 240, radius, 0, 2 * Math.PI);
+      lidar.stroke();
+    }
+    lidar.fillStyle = '#64e7e1';
+    lidar.fillText('▲', 235, 244);
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      const [x, y] = [points[i], points[i + 1]];
+      if (Math.hypot(x, y) <= 600) lidar.fillRect(238 + x * .37, 238 - y * .37, 4, 4);
+    }
+  }
+
+  async function poll(signal) {
+    const start = performance.now();
+    try {
+      const response = await fetch('/api/v1/recordings/perception', {
+        method: 'POST', headers: { 'X-Map-Action': 'read-perception' },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(1400)])
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(`HTTP ${response.status}${data.error ? ` · ${data.error}` : ''}`);
+      if (data.error) throw Error(data.error);
+      const points = data.frame?.points;
+      if (data.mode !== 'live' || !Number.isFinite(data.age) || data.age < 0 ||
+          typeof data.jpeg !== 'string' || !Array.isArray(points)) throw Error('Flusso live non valido');
+      const image = new Image();
+      image.src = 'data:image/jpeg;base64,' + data.jpeg;
+      await image.decode();
+      if (signal.aborted) return;
+      const age = Math.round(data.age + performance.now() - start);
+      if (age >= 1500) throw Error('Dati scaduti');
+      if (image.width !== 640 || image.height !== 480) throw Error('Dimensioni JPEG inattese');
+      video.drawImage(image, 0, 0);
+      drawLidar(data.lidar_error ? [] : points);
+      status.textContent = `HTTP ${response.status} · ${age} ms · LiDAR: ${data.lidar_error || `${points.length / 2} ritorni`}`;
+      clearTimeout(expiry);
+      expiry = setTimeout(() => clear('Dati scaduti'), 1500 - age);
+    } catch (error) {
+      if (!signal.aborted) clear(error.name === 'TimeoutError' ? 'Tempo di attesa HP scaduto' : error.message);
+    }
+    if (!signal.aborted) nextPoll = setTimeout(() => poll(signal), 500);
+  }
+
+  function stop() {
+    session?.abort();
+    session = undefined;
+    clearTimeout(nextPoll);
+    clear('Vista disattivata');
+    toggle.textContent = 'Mostra sensori';
+    toggle.setAttribute('aria-pressed', 'false');
+  }
+
+  toggle.onclick = () => {
+    if (session) return stop();
+    session = new AbortController();
+    toggle.textContent = 'Nascondi sensori';
+    toggle.setAttribute('aria-pressed', 'true');
+    status.textContent = 'Connessione all’HP…';
+    poll(session.signal);
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+</script>
+</html>

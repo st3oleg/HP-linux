@@ -124,6 +124,10 @@ def create_app():
     def video_trial_script():
         return send_file(HERE / "video-trial.js")
 
+    @app.get("/prova-c1.html")
+    def c1_test():
+        return send_file(HERE / "prova-c1.html")
+
     @app.get("/dashboard-background.png")
     def dashboard_background():
         return send_file(HERE / "dashboard-background.png", mimetype="image/png")
