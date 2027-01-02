@@ -1,3 +1,4 @@
+html,body{color-scheme:dark;background:#102729}
 body{margin:0;color:#e4edf6;font:16px/1.45 system-ui}
 main{display:flow-root;overflow-wrap:anywhere}
 #images:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:1292px}

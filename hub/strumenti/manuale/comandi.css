@@ -1,3 +1,4 @@
+html,body{color-scheme:dark;background:#102729}
 body{margin:0;color:#e4edf6;font:16px/1.4 system-ui;overflow-wrap:anywhere}
 main{padding:4px}
 .drive-manual{display:grid;gap:12px;justify-items:center}

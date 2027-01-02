@@ -75,7 +75,13 @@ La foto 640 × 480, le tracce di persone, i punti e gli avvisi appartengono alla
 
 La scadenza a 1500 ms include prudenzialmente età dichiarata, intero tempo della richiesta e decodifica. Una foto ripetuta non prolunga la validità. Con la latenza HP già osservata di circa 2,5 s i dati potrebbero scadere prima della visualizzazione. HTTP 503 può dipendere da servizio assente, dati scaduti o errore del ponte. La modalità diretta per la percezione richiederebbe un canale autorizzato sul Rover.
 
+### Tema degli iframe
+
+La plancia usa il colore della scheda durante il caricamento degli iframe. Guida manuale, Registrazione e controlli, Parametri e Percezione impostano anche nel documento interno lo sfondo scuro #102729 e color-scheme dark, come la telemetria. Il Telemetro è servito dal Rover e mantiene il proprio tema.
+
 ### Checklist unica delle fasi 4–11
+
+- [ ] Dopo il ricaricamento verificare il contrasto di tutti i pannelli, anche con Percezione senza dati, e l’assenza di bande bianche cambiando vista.
 
 Operatore, fase 12. Confermati selezione, video, LiDAR, mappa e Vista di guida. Telemetria presente, contrasto da ricontrollare. Rimangono da provare registrazione, parametri, nuovi comandi e percezione. Nel Telemetro risulta un timeout storico.
 
